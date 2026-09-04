@@ -411,6 +411,13 @@ const int Num_AEP_gpu_shader5 = sizeof(AEP_gpu_shader5)/sizeof(AEP_gpu_shader5[0
 const char* const AEP_core_gpu_shader5[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5};
 const int Num_AEP_core_gpu_shader5 = sizeof(AEP_core_gpu_shader5)/sizeof(AEP_core_gpu_shader5[0]);
 
+// [appgl-local] The extensions that admit frexp/ldexp below desktop 4.00. Today the same
+// two names as AEP_core_gpu_shader5; kept as its own array so an extension that admits
+// frexp/ldexp without admitting fma (GL_MESA_shader_integer_functions) can be added here
+// without widening the 20+ other consumers of AEP_core_gpu_shader5.
+const char* const AEP_core_frexp_ldexp[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5 };
+const int Num_AEP_core_frexp_ldexp = sizeof(AEP_core_frexp_ldexp)/sizeof(AEP_core_frexp_ldexp[0]);
+
 const char* const AEP_primitive_bounding_box[] = { E_GL_EXT_primitive_bounding_box, E_GL_OES_primitive_bounding_box };
 const int Num_AEP_primitive_bounding_box = sizeof(AEP_primitive_bounding_box)/sizeof(AEP_primitive_bounding_box[0]);
 
