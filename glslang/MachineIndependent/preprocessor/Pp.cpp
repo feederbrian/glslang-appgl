@@ -1370,7 +1370,6 @@ MacroExpandResult TPpContext::MacroExpand(TPpToken* ppToken, bool expandUndef, b
         for (size_t i = 0; i < in->mac->args.size(); i++)
             in->expandedArgs[i] = nullptr;
         size_t arg = 0;
-        bool tokenRecorded = false;
         do {
             TVector<char> nestStack;
             while (true) {
@@ -1409,14 +1408,14 @@ MacroExpandResult TPpContext::MacroExpand(TPpToken* ppToken, bool expandUndef, b
                     ppToken->ival = parseContext.getCurrentLoc().line;
 
                 in->args[arg]->putToken(token, ppToken);
-                tokenRecorded = true;
             }
             // end of single argument scan
 
             if (token == ')') {
-                // closing paren of call
-                if (in->mac->args.size() == 1 && !tokenRecorded)
-                    break;
+                // closing paren of call. A one-parameter macro invoked as
+                // `M()` receives one argument consisting of no tokens
+                // (C99 6.10.3p4, which GLSL's preprocessor follows); the
+                // early-out that used to sit here reported it as too few.
                 arg++;
                 break;
             }
