@@ -6120,7 +6120,11 @@ void TParseContext::arraySizeCheck(const TSourceLoc& loc, TIntermTyped* expr, TA
             return;
         }
     } else {
-        if (! isConst || (expr->getBasicType() != EbtInt && expr->getBasicType() != EbtUint)) {
+        // An array size is an integral constant expression, which is scalar: a folded int
+        // vector (or a const int array) has the right basic type but is not one, and the
+        // component-0 read above would silently take its first element as the size.
+        if (! isConst || ! expr->getType().isScalar() ||
+            (expr->getBasicType() != EbtInt && expr->getBasicType() != EbtUint)) {
             error(loc, sizeType, "", "must be a constant integer expression");
             return;
         }
