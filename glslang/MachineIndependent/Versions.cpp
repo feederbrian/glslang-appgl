@@ -1132,6 +1132,27 @@ void TParseVersions::updateExtensionBehavior(const char* extension, TExtensionBe
                 iter->second = behavior;
         }
     } else {
+        // [appgl-local] The GL implementation, not this table, decides whether an
+        // extension is supported. A name the runtime does not advertise is unsupported
+        // even when the front end could compile it: `require` is an error and `enable`
+        // a warning that leaves it disabled, exactly as for an unknown name. A name the
+        // runtime advertises that this table does not know is supported: accept it
+        // silently rather than erroring on a directive the driver honours.
+        if (intermediate.isAppGLUnadvertisedExtension(extension)) {
+            switch (behavior) {
+            case EBhRequire:
+                error(getCurrentLoc(), "extension not supported:", "#extension", extension);
+                return;
+            case EBhEnable:
+                warn(getCurrentLoc(), "extension not supported:", "#extension", extension);
+                return;
+            default:
+                break;
+            }
+        } else if (intermediate.isAppGLAdvertisedUnknownExtension(extension) &&
+                   extensionBehavior.find(TString(extension)) == extensionBehavior.end()) {
+            return;
+        }
         // Do the update for this single extension
         auto iter = extensionBehavior.find(TString(extension));
         if (iter == extensionBehavior.end()) {

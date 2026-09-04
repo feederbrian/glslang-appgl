@@ -463,6 +463,24 @@ public:
     EShLanguage getStage() const { return language; }
     void addRequestedExtension(const char* extension) { requestedExtensions.insert(extension); }
     const std::set<std::string>& getRequestedExtensions() const { return requestedExtensions; }
+    // [appgl-local] The GL implementation's view of extension support, so #extension
+    // directives answer for the runtime rather than for this table: names the runtime does
+    // not advertise (refuse `require`, warn without enabling on `enable`) and names it
+    // advertises that this front end does not know (accept silently).
+    void setAppGLUnadvertisedExtensions(const std::vector<std::string>& names) {
+        appglUnadvertisedExtensions.clear();
+        appglUnadvertisedExtensions.insert(names.begin(), names.end());
+    }
+    void setAppGLAdvertisedUnknownExtensions(const std::vector<std::string>& names) {
+        appglAdvertisedUnknownExtensions.clear();
+        appglAdvertisedUnknownExtensions.insert(names.begin(), names.end());
+    }
+    bool isAppGLUnadvertisedExtension(const char* extension) const {
+        return appglUnadvertisedExtensions.count(extension) != 0;
+    }
+    bool isAppGLAdvertisedUnknownExtension(const char* extension) const {
+        return appglAdvertisedUnknownExtensions.count(extension) != 0;
+    }
     bool isRayTracingStage() const {
         return language >= EShLangRayGen && language <= EShLangCallableNV;
     }
@@ -1228,6 +1246,8 @@ protected:
     SpvVersion spvVersion;
     TIntermNode* treeRoot;
     std::set<std::string> requestedExtensions;  // cumulation of all enabled or required extensions; not connected to what subset of the shader used them
+    std::set<std::string> appglUnadvertisedExtensions;       // [appgl-local]
+    std::set<std::string> appglAdvertisedUnknownExtensions;  // [appgl-local]
     MustBeAssigned<TBuiltInResource> resources;
     int numEntryPoints;
     int numErrors;

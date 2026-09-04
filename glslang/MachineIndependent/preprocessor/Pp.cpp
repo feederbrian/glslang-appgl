@@ -266,7 +266,12 @@ int TPpContext::CPPundef(TPpToken* ppToken)
         return token;
     }
 
-    parseContext.reservedPpErrorCheck(ppToken->loc, ppToken->name, "#undef");
+    if (ppToken->loc.string >= 0) {
+        // We are in user code; check for reserved name use. [appgl-local] A preamble
+        // (string index < 0) may #undef GL_* macros the front end predefines for
+        // extensions the GL implementation does not support, mirroring CPPdefine.
+        parseContext.reservedPpErrorCheck(ppToken->loc, ppToken->name, "#undef");
+    }
 
     const int undefAtom = atomStrings.getAtom(ppToken->name);
     MacroSymbol* macro = lookupMacroDef(undefAtom);
