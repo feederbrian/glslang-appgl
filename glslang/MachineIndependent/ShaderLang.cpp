@@ -1816,6 +1816,10 @@ void TShader::setInvertY(bool invert)                   { intermediate->setInver
 void TShader::setDxPositionW(bool invert)               { intermediate->setDxPositionW(invert); }
 void TShader::setEnhancedMsgs()                         { intermediate->setEnhancedMsgs(); }
 void TShader::setNanMinMaxClamp(bool useNonNan)         { intermediate->setNanMinMaxClamp(useNonNan); }
+void TShader::setAppGLUnadvertisedExtensions(const std::vector<std::string>& names)
+{ intermediate->setAppGLUnadvertisedExtensions(names); }
+void TShader::setAppGLAdvertisedUnknownExtensions(const std::vector<std::string>& names)
+{ intermediate->setAppGLAdvertisedUnknownExtensions(names); }
 
 // Set binding base for given resource type
 void TShader::setShiftBinding(TResourceType res, unsigned int base) {
