@@ -3562,11 +3562,21 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
         }
     break;
     case EOpFma:
-    case EOpFrexp:
-    case EOpLdexp:
         if (profile != EEsProfile && version < 400) {
             if ((*argp)[0]->getAsTyped()->getBasicType() == EbtFloat) {
                 requireExtensions(loc, Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5, fnCandidate.getName().c_str());
+            }
+        }
+
+        break;
+    case EOpFrexp:
+    case EOpLdexp:
+        // [appgl-local] frexp/ldexp carry their own extension list (Versions.h
+        // AEP_core_frexp_ldexp, today identical to AEP_core_gpu_shader5) so that an
+        // extension admitting them without admitting fma can be added there alone.
+        if (profile != EEsProfile && version < 400) {
+            if ((*argp)[0]->getAsTyped()->getBasicType() == EbtFloat) {
+                requireExtensions(loc, Num_AEP_core_frexp_ldexp, AEP_core_frexp_ldexp, fnCandidate.getName().c_str());
             }
         }
 
