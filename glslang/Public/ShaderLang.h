@@ -514,6 +514,9 @@ public:
 #endif
     void setNoStorageFormat(bool useUnknownFormat);
     void setNanMinMaxClamp(bool nanMinMaxClamp);
+    // [appgl-local] see TIntermediate::setAppGL*Extensions
+    void setAppGLUnadvertisedExtensions(const std::vector<std::string>& names);
+    void setAppGLAdvertisedUnknownExtensions(const std::vector<std::string>& names);
     void setDiscardIsTerminate(bool discardIsTerminate);
     void setTextureSamplerTransformMode(EShTextureSamplerTransformMode mode);
     void addBlockStorageOverride(const char* nameStr, glslang::TBlockStorageClass backing);
