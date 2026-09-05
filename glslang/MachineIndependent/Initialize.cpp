@@ -7471,7 +7471,10 @@ void TBuiltIns::addQueryFunctions(TSampler sampler, const TString& typeName, int
 
     int sizeDims = dimMap[sampler.dim] + (sampler.arrayed ? 1 : 0) - (sampler.dim == EsdCube ? 1 : 0);
 
-    if (sampler.isImage() && ((profile == EEsProfile && version < 310) || (profile != EEsProfile && version < 420)))
+    // Desktop image types exist from 130 under GL_ARB_shader_image_load_store, and imageSize() is gated on
+    // GL_ARB_shader_image_size below 430 (see the setFunctionExtensions call), so declare the query for them
+    // from 130 rather than 420: a `#version 150` shader enabling the extension needs the overload.
+    if (sampler.isImage() && ((profile == EEsProfile && version < 310) || (profile != EEsProfile && version < 130)))
         return;
 
     if (profile == EEsProfile)
