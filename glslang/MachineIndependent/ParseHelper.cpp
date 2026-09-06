@@ -8324,7 +8324,8 @@ const TFunction* TParseContext::findFunction(const TSourceLoc& loc, const TFunct
     else if (version < 400) {
         bool needfindFunction400 = extensionTurnedOn(E_GL_ARB_gpu_shader_fp64)
                                   || extensionTurnedOn(E_GL_ARB_gpu_shader5)
-                                  || extensionTurnedOn(E_GL_NV_gpu_shader5);
+                                  || extensionTurnedOn(E_GL_NV_gpu_shader5)
+                                  || extensionTurnedOn(E_GL_MESA_shader_integer_functions);
         function = needfindFunction400 ? findFunction400(loc, call, builtIn) : findFunction120(loc, call, builtIn);
     }
     else if (explicitTypesEnabled)

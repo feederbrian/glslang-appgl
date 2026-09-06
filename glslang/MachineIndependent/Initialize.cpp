@@ -9563,16 +9563,16 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
 
         // E_GL_ARB_gpu_shader5/E_GL_NV_gpu_shader5 
         if (profile != EEsProfile && version < 400) {
-            symbolTable.setFunctionExtensions("bitfieldExtract", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("bitfieldInsert", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("bitfieldReverse", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("bitCount", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("findLSB", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("findMSB", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("uaddCarry", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("usubBorrow", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("umulExtended", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
-            symbolTable.setFunctionExtensions("imulExtended", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
+            symbolTable.setFunctionExtensions("bitfieldExtract", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("bitfieldInsert", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("bitfieldReverse", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("bitCount", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("findLSB", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("findMSB", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("uaddCarry", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("usubBorrow", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("umulExtended", Num_AEP_core_integer_functions, AEP_core_integer_functions);
+            symbolTable.setFunctionExtensions("imulExtended", Num_AEP_core_integer_functions, AEP_core_integer_functions);
             symbolTable.setFunctionExtensions("interpolateAtCentroid", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
             symbolTable.setFunctionExtensions("interpolateAtSample", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
             symbolTable.setFunctionExtensions("interpolateAtOffset", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
