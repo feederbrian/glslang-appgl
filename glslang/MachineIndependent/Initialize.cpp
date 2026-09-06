@@ -1940,7 +1940,9 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
 
                 "\n");
         }
-        if (profile != EEsProfile && version == 450) {
+        // [appgl-local] GL_ARB_shader_atomic_counter_ops requires GLSL 4.20;
+        // upstream declared its ARB-suffixed functions at exactly 4.50.
+        if (profile != EEsProfile && version >= 420) {
             commonBuiltins.append(
                 "uint atomicCounterAddARB(atomic_uint, uint);"
                 "uint atomicCounterSubtractARB(atomic_uint, uint);"
@@ -1997,6 +1999,22 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 "uint atomicCounterXor(volatile coherent nontemporal uint, uint);"
                 "uint atomicCounterExchange(volatile coherent nontemporal uint, uint);"
                 "uint atomicCounterCompSwap(volatile coherent nontemporal uint, uint, uint);"
+
+                "\n");
+        }
+        // [appgl-local] GL_ARB_shader_atomic_counter_ops' ARB-suffixed forms take the
+        // same relaxed aliasing, from GLSL 4.20 (the version the extension requires).
+        if (profile != EEsProfile && version >= 420) {
+            commonBuiltins.append(
+                "uint atomicCounterAddARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterSubtractARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterMinARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterMaxARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterAndARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterOrARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterXorARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterExchangeARB(volatile coherent nontemporal uint, uint);"
+                "uint atomicCounterCompSwapARB(volatile coherent nontemporal uint, uint, uint);"
 
                 "\n");
         }
@@ -9917,7 +9935,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         }
 
         // E_GL_ARB_shader_atomic_counter_ops
-        if (profile != EEsProfile && version == 450) {
+        if (profile != EEsProfile && version >= 420) {   // [appgl-local] was == 450
             symbolTable.setFunctionExtensions("atomicCounterAddARB"     , 1, &E_GL_ARB_shader_atomic_counter_ops);
             symbolTable.setFunctionExtensions("atomicCounterSubtractARB", 1, &E_GL_ARB_shader_atomic_counter_ops);
             symbolTable.setFunctionExtensions("atomicCounterMinARB"     , 1, &E_GL_ARB_shader_atomic_counter_ops);
@@ -11444,7 +11462,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
     symbolTable.relateToOperator("clockRealtimeEXT",     EOpReadClockDeviceKHR);
     symbolTable.relateToOperator("clockRealtime2x32EXT", EOpReadClockDeviceKHR);
 
-    if (profile != EEsProfile && version == 450) {
+    if (profile != EEsProfile && version >= 420) {   // [appgl-local] was == 450
         symbolTable.relateToOperator("atomicCounterAddARB",      EOpAtomicCounterAdd);
         symbolTable.relateToOperator("atomicCounterSubtractARB", EOpAtomicCounterSubtract);
         symbolTable.relateToOperator("atomicCounterMinARB",      EOpAtomicCounterMin);
