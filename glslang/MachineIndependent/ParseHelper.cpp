@@ -5940,7 +5940,12 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
     // Potentially redeclaring a built-in variable...
 
     if (ssoPre150 ||
-        (identifier == "gl_FragDepth"           && ((nonEsRedecls && version >= 420) || esRedecls)) ||
+        (identifier == "gl_FragDepth"           && ((nonEsRedecls && (version >= 420 ||
+                                                                   // [appgl-local] both conservative-depth extensions
+                                                                   // permit the redeclaration from GLSL 1.30
+                                                                   extensionTurnedOn(E_GL_ARB_conservative_depth) ||
+                                                                   extensionTurnedOn(E_GL_AMD_conservative_depth))) ||
+                                                     esRedecls)) ||
         (identifier == "gl_FragCoord"           && ((nonEsRedecls && version >= 140) || esRedecls)) ||
          identifier == "gl_ClipDistance"                                                            ||
          identifier == "gl_CullDistance"                                                            ||
@@ -6943,7 +6948,11 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
             if (id == TQualifier::getLayoutDepthString(depth)) {
                 const char* feature = "depth layout qualifier";
                 requireProfile(loc, ECoreProfile | ECompatibilityProfile | EEsProfile, feature);
-                profileRequires(loc, ECoreProfile | ECompatibilityProfile, 420, E_GL_ARB_conservative_depth, feature);
+                // [appgl-local] GL_AMD_conservative_depth, the ARB extension's
+                // ancestor, admits the same layouts from GLSL 1.30.
+                static const char* const conservativeDepthExts[] = {
+                    E_GL_ARB_conservative_depth, E_GL_AMD_conservative_depth };
+                profileRequires(loc, ECoreProfile | ECompatibilityProfile, 420, 2, conservativeDepthExts, feature);
                 profileRequires(loc, EEsProfile, 0, E_GL_EXT_conservative_depth, feature);
                 publicType.shaderQualifiers.layoutDepth = depth;
                 return;
