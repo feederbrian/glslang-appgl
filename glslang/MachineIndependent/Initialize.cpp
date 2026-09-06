@@ -6981,7 +6981,9 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 "flat in  int  gl_SampleMaskIn[];"
             );
 
-        if (version >= 430)
+        // [appgl-local] Declared from 1.50 for GL_ARB_fragment_layer_viewport;
+        // below 4.30 the symbols require the extension (identifyBuiltIns).
+        if (version >= 150)
             stageBuiltins[EShLangFragment].append(
                 "flat in int gl_Layer;"
                 "flat in int gl_ViewportIndex;"
@@ -9793,6 +9795,12 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
 
         BuiltInVariable("gl_Layer",           EbvLayer,          symbolTable);
         BuiltInVariable("gl_ViewportIndex",   EbvViewportIndex,  symbolTable);
+        // [appgl-local] GL_ARB_fragment_layer_viewport: core from 4.30, an
+        // extension below it (the declarations start at 1.50).
+        if (profile != EEsProfile && version < 430) {
+            symbolTable.setVariableExtensions("gl_Layer",         1, &E_GL_ARB_fragment_layer_viewport);
+            symbolTable.setVariableExtensions("gl_ViewportIndex", 1, &E_GL_ARB_fragment_layer_viewport);
+        }
 
         // Compatibility variables
 

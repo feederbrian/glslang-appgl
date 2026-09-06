@@ -160,6 +160,7 @@ const char* const E_GL_ARB_shader_bit_encoding          = "GL_ARB_shader_bit_enc
 const char* const E_GL_ARB_shader_image_size            = "GL_ARB_shader_image_size";
 const char* const E_GL_ARB_shader_precision             = "GL_ARB_shader_precision";
 const char* const E_GL_MESA_shader_integer_functions    = "GL_MESA_shader_integer_functions";
+const char* const E_GL_ARB_fragment_layer_viewport       = "GL_ARB_fragment_layer_viewport";
 const char* const E_GL_AMD_conservative_depth            = "GL_AMD_conservative_depth";
 const char* const E_GL_ARB_shader_storage_buffer_object = "GL_ARB_shader_storage_buffer_object";
 const char* const E_GL_ARB_shading_language_packing     = "GL_ARB_shading_language_packing";
