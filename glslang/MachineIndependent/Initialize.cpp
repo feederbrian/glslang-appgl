@@ -1352,7 +1352,11 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_AMD_shader_trinary_minmax
-    if (profile != EEsProfile && version >= 430) {
+    // Declared for every desktop version: the extension gate below (setFunctionExtensions on
+    // min3/max3/mid3, all desktop profiles) is what makes them callable, and the corpus written
+    // against the extension declares 1.20 to 4.00. The 4.30 floor left every such source with
+    // "no matching overloaded function".
+    if (profile != EEsProfile && version >= 110) {
         commonBuiltins.append(
             "float min3(float, float, float);"
             "vec2  min3(vec2,  vec2,  vec2);"
@@ -1364,11 +1368,6 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "ivec3 min3(ivec3, ivec3, ivec3);"
             "ivec4 min3(ivec4, ivec4, ivec4);"
 
-            "uint  min3(uint,  uint,  uint);"
-            "uvec2 min3(uvec2, uvec2, uvec2);"
-            "uvec3 min3(uvec3, uvec3, uvec3);"
-            "uvec4 min3(uvec4, uvec4, uvec4);"
-
             "float max3(float, float, float);"
             "vec2  max3(vec2,  vec2,  vec2);"
             "vec3  max3(vec3,  vec3,  vec3);"
@@ -1379,11 +1378,6 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "ivec3 max3(ivec3, ivec3, ivec3);"
             "ivec4 max3(ivec4, ivec4, ivec4);"
 
-            "uint  max3(uint,  uint,  uint);"
-            "uvec2 max3(uvec2, uvec2, uvec2);"
-            "uvec3 max3(uvec3, uvec3, uvec3);"
-            "uvec4 max3(uvec4, uvec4, uvec4);"
-
             "float mid3(float, float, float);"
             "vec2  mid3(vec2,  vec2,  vec2);"
             "vec3  mid3(vec3,  vec3,  vec3);"
@@ -1393,11 +1387,6 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "ivec2 mid3(ivec2, ivec2, ivec2);"
             "ivec3 mid3(ivec3, ivec3, ivec3);"
             "ivec4 mid3(ivec4, ivec4, ivec4);"
-
-            "uint  mid3(uint,  uint,  uint);"
-            "uvec2 mid3(uvec2, uvec2, uvec2);"
-            "uvec3 mid3(uvec3, uvec3, uvec3);"
-            "uvec4 mid3(uvec4, uvec4, uvec4);"
 
             "float16_t min3(float16_t, float16_t, float16_t);"
             "f16vec2   min3(f16vec2,   f16vec2,   f16vec2);"
@@ -1446,6 +1435,26 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
 
             "\n"
         );
+        if (version >= 130) {
+            commonBuiltins.append(
+                "uint  min3(uint,  uint,  uint);"
+                "uvec2 min3(uvec2, uvec2, uvec2);"
+                "uvec3 min3(uvec3, uvec3, uvec3);"
+                "uvec4 min3(uvec4, uvec4, uvec4);"
+
+                "uint  max3(uint,  uint,  uint);"
+                "uvec2 max3(uvec2, uvec2, uvec2);"
+                "uvec3 max3(uvec3, uvec3, uvec3);"
+                "uvec4 max3(uvec4, uvec4, uvec4);"
+
+                "uint  mid3(uint,  uint,  uint);"
+                "uvec2 mid3(uvec2, uvec2, uvec2);"
+                "uvec3 mid3(uvec3, uvec3, uvec3);"
+                "uvec4 mid3(uvec4, uvec4, uvec4);"
+
+                "\n"
+            );
+        }
     }
 
     if ((profile == EEsProfile && version >= 310) ||
