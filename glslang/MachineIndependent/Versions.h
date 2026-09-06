@@ -159,6 +159,7 @@ const char* const E_GL_ARB_sample_shading               = "GL_ARB_sample_shading
 const char* const E_GL_ARB_shader_bit_encoding          = "GL_ARB_shader_bit_encoding";
 const char* const E_GL_ARB_shader_image_size            = "GL_ARB_shader_image_size";
 const char* const E_GL_ARB_shader_precision             = "GL_ARB_shader_precision";
+const char* const E_GL_MESA_shader_integer_functions    = "GL_MESA_shader_integer_functions";
 const char* const E_GL_ARB_shader_storage_buffer_object = "GL_ARB_shader_storage_buffer_object";
 const char* const E_GL_ARB_shading_language_packing     = "GL_ARB_shading_language_packing";
 const char* const E_GL_ARB_texture_query_lod            = "GL_ARB_texture_query_lod";
@@ -412,12 +413,19 @@ const int Num_AEP_gpu_shader5 = sizeof(AEP_gpu_shader5)/sizeof(AEP_gpu_shader5[0
 const char* const AEP_core_gpu_shader5[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5};
 const int Num_AEP_core_gpu_shader5 = sizeof(AEP_core_gpu_shader5)/sizeof(AEP_core_gpu_shader5[0]);
 
-// [appgl-local] The extensions that admit frexp/ldexp below desktop 4.00. Today the same
-// two names as AEP_core_gpu_shader5; kept as its own array so an extension that admits
-// frexp/ldexp without admitting fma (GL_MESA_shader_integer_functions) can be added here
-// without widening the 20+ other consumers of AEP_core_gpu_shader5.
-const char* const AEP_core_frexp_ldexp[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5 };
+// [appgl-local] The extensions that admit frexp/ldexp below desktop 4.00: the two
+// gpu_shader5 names plus GL_MESA_shader_integer_functions, which admits frexp/ldexp
+// without admitting fma. Its own array, so the 20+ other consumers of
+// AEP_core_gpu_shader5 are not widened.
+const char* const AEP_core_frexp_ldexp[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5, E_GL_MESA_shader_integer_functions };
 const int Num_AEP_core_frexp_ldexp = sizeof(AEP_core_frexp_ldexp)/sizeof(AEP_core_frexp_ldexp[0]);
+
+// [appgl-local] The extensions that admit the GLSL 4.00 integer built-ins (bitfieldExtract,
+// bitfieldInsert, bitfieldReverse, bitCount, findLSB, findMSB, uaddCarry, usubBorrow,
+// umulExtended, imulExtended) below desktop 4.00. GL_MESA_shader_integer_functions admits
+// these without admitting interpolateAt*, textureGather* or the precise/sample qualifiers.
+const char* const AEP_core_integer_functions[] = { E_GL_ARB_gpu_shader5, E_GL_NV_gpu_shader5, E_GL_MESA_shader_integer_functions };
+const int Num_AEP_core_integer_functions = sizeof(AEP_core_integer_functions)/sizeof(AEP_core_integer_functions[0]);
 
 const char* const AEP_primitive_bounding_box[] = { E_GL_EXT_primitive_bounding_box, E_GL_OES_primitive_bounding_box };
 const int Num_AEP_primitive_bounding_box = sizeof(AEP_primitive_bounding_box)/sizeof(AEP_primitive_bounding_box[0]);

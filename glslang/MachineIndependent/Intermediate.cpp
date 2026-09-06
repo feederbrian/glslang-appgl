@@ -1635,6 +1635,7 @@ bool TIntermediate::canImplicitlyPromote(TBasicType from, TBasicType to, TOperat
             case EbtInt:
                 return version >= 400 || getSource() == EShSourceHlsl ||
 						IsRequestedExtension(E_GL_ARB_gpu_shader5) ||
+						IsRequestedExtension(E_GL_MESA_shader_integer_functions) ||
 						numericFeatures.contains(TNumericFeatures::nv_gpu_shader5_types);
             case EbtBool:
                 return getSource() == EShSourceHlsl;

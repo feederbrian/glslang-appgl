@@ -825,6 +825,78 @@ TIntermTyped* TIntermConstantUnion::fold(TOperator op, const TType& returnType) 
         case EOpBitwiseNot:
             newConstArray[i] = ~unionArray[i];
             break;
+        // [appgl-local] The GLSL 4.00 integer built-ins on 32-bit int/uint
+        // operands. bitCount, findLSB and findMSB return int for both operand
+        // types; bitfieldReverse keeps the operand's type. A wider or narrower
+        // integer operand is not folded.
+        case EOpBitCount: {
+            if (unionArray[i].getType() != EbtInt && unionArray[i].getType() != EbtUint)
+                return nullptr;
+            uint32_t v = unionArray[i].getType() == EbtUint
+                             ? unionArray[i].getUConst()
+                             : static_cast<uint32_t>(unionArray[i].getIConst());
+            int count = 0;
+            for (; v != 0u; v &= v - 1u)
+                ++count;
+            newConstArray[i].setIConst(count);
+            break;
+        }
+        case EOpBitFieldReverse: {
+            if (unionArray[i].getType() != EbtInt && unionArray[i].getType() != EbtUint)
+                return nullptr;
+            const bool isUnsigned = unionArray[i].getType() == EbtUint;
+            uint32_t v = isUnsigned ? unionArray[i].getUConst()
+                                    : static_cast<uint32_t>(unionArray[i].getIConst());
+            uint32_t r = 0u;
+            for (int b = 0; b < 32; ++b) {
+                r = (r << 1) | (v & 1u);
+                v >>= 1;
+            }
+            if (isUnsigned)
+                newConstArray[i].setUConst(r);
+            else
+                newConstArray[i].setIConst(static_cast<int>(r));
+            break;
+        }
+        case EOpFindLSB: {
+            if (unionArray[i].getType() != EbtInt && unionArray[i].getType() != EbtUint)
+                return nullptr;
+            const uint32_t v = unionArray[i].getType() == EbtUint
+                                   ? unionArray[i].getUConst()
+                                   : static_cast<uint32_t>(unionArray[i].getIConst());
+            int index = -1;
+            for (int b = 0; b < 32; ++b) {
+                if (v & (1u << b)) {
+                    index = b;
+                    break;
+                }
+            }
+            newConstArray[i].setIConst(index);
+            break;
+        }
+        case EOpFindMSB: {
+            // Unsigned: the highest set bit. Signed: the highest set bit of a
+            // non-negative value, the highest clear bit of a negative one; 0
+            // and -1 have neither and give -1.
+            if (unionArray[i].getType() != EbtInt && unionArray[i].getType() != EbtUint)
+                return nullptr;
+            uint32_t v;
+            if (unionArray[i].getType() == EbtUint) {
+                v = unionArray[i].getUConst();
+            } else {
+                const int s = unionArray[i].getIConst();
+                v = static_cast<uint32_t>(s < 0 ? ~s : s);
+            }
+            int index = -1;
+            for (int b = 31; b >= 0; --b) {
+                if (v & (1u << b)) {
+                    index = b;
+                    break;
+                }
+            }
+            newConstArray[i].setIConst(index);
+            break;
+        }
         case EOpRadians:
             newConstArray[i].setDConst(unionArray[i].getDConst() * pi / 180.0);
             break;
@@ -1039,6 +1111,8 @@ TIntermTyped* TIntermediate::fold(TIntermAggregate* aggrNode)
     case EOpMin3:
     case EOpMax3:
     case EOpMid3:
+    case EOpBitfieldExtract:
+    case EOpBitfieldInsert:
     case EOpLessThan:
     case EOpGreaterThan:
     case EOpLessThanEqual:
@@ -1366,6 +1440,61 @@ TIntermTyped* TIntermediate::fold(TIntermAggregate* aggrNode)
                 default: assert(false && "Default missing");
                 }
                 break;
+            case EOpBitfieldExtract: {
+                // [appgl-local] value[comp] with a scalar offset and width. A
+                // signed result is sign-extended from the field's top bit; a
+                // zero width gives 0. A field outside 32 bits is undefined by
+                // the specification and is left unfolded.
+                const int offset = childConstUnions[1][0].getIConst();
+                const int bits = childConstUnions[2][0].getIConst();
+                if (offset < 0 || bits < 0 || offset + bits > 32)
+                    return aggrNode;
+                const uint32_t mask = bits >= 32 ? 0xFFFFFFFFu : ((1u << bits) - 1u);
+                switch (children[0]->getAsTyped()->getBasicType()) {
+                case EbtUint: {
+                    const uint32_t v = childConstUnions[0][arg0comp].getUConst();
+                    newConstArray[comp].setUConst(bits == 0 ? 0u : (v >> offset) & mask);
+                    break;
+                }
+                case EbtInt: {
+                    const uint32_t v = static_cast<uint32_t>(childConstUnions[0][arg0comp].getIConst());
+                    uint32_t field = bits == 0 ? 0u : (v >> offset) & mask;
+                    if (bits > 0 && bits < 32 && (field & (1u << (bits - 1))) != 0u)
+                        field |= ~mask;
+                    newConstArray[comp].setIConst(static_cast<int>(field));
+                    break;
+                }
+                default:
+                    return aggrNode;
+                }
+                break;
+            }
+            case EOpBitfieldInsert: {
+                // [appgl-local] base[comp] with insert[comp]'s low `bits` bits
+                // placed at `offset`; a zero width returns base unchanged.
+                const int offset = childConstUnions[2][0].getIConst();
+                const int bits = childConstUnions[3][0].getIConst();
+                if (offset < 0 || bits < 0 || offset + bits > 32)
+                    return aggrNode;
+                const uint32_t mask = bits == 0 ? 0u : (bits >= 32 ? 0xFFFFFFFFu : ((1u << bits) - 1u)) << offset;
+                switch (children[0]->getAsTyped()->getBasicType()) {
+                case EbtUint: {
+                    const uint32_t base = childConstUnions[0][arg0comp].getUConst();
+                    const uint32_t insert = childConstUnions[1][arg1comp].getUConst();
+                    newConstArray[comp].setUConst((base & ~mask) | ((insert << offset) & mask));
+                    break;
+                }
+                case EbtInt: {
+                    const uint32_t base = static_cast<uint32_t>(childConstUnions[0][arg0comp].getIConst());
+                    const uint32_t insert = static_cast<uint32_t>(childConstUnions[1][arg1comp].getIConst());
+                    newConstArray[comp].setIConst(static_cast<int>((base & ~mask) | ((insert << offset) & mask)));
+                    break;
+                }
+                default:
+                    return aggrNode;
+                }
+                break;
+            }
             case EOpLessThan:
                 newConstArray[comp].setBConst(childConstUnions[0][arg0comp] < childConstUnions[1][arg1comp]);
                 break;
