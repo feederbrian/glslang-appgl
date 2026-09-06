@@ -1335,7 +1335,11 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_AMD_shader_trinary_minmax
-    if (profile != EEsProfile && version >= 430) {
+    // Declared for every desktop version: the extension gate below (setFunctionExtensions on
+    // min3/max3/mid3, all desktop profiles) is what makes them callable, and the corpus written
+    // against the extension declares 1.20 to 4.00. The 4.30 floor left every such source with
+    // "no matching overloaded function".
+    if (profile != EEsProfile && version >= 110) {
         commonBuiltins.append(
             "float min3(float, float, float);"
             "vec2  min3(vec2,  vec2,  vec2);"
