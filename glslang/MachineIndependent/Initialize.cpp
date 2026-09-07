@@ -8739,7 +8739,9 @@ void TBuiltIns::initialize(const TBuiltInResource &resources, int version, EProf
         }
 
         // enhanced layouts
-        if (version >= 430) {
+        // [appgl-local] from 1.40: GL_ARB_enhanced_layouts is written against 1.40; below
+        // 4.40 the symbols require the extension (identifyBuiltIns).
+        if (version >= 140) {
             snprintf(builtInConstant, maxSize, "const int gl_MaxTransformFeedbackBuffers = %d;", resources.maxTransformFeedbackBuffers);
             s.append(builtInConstant);
             snprintf(builtInConstant, maxSize, "const int gl_MaxTransformFeedbackInterleavedComponents = %d;", resources.maxTransformFeedbackInterleavedComponents);
@@ -11769,7 +11771,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
 //
 void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion& spvVersion, EShLanguage language, TSymbolTable& symbolTable, const TBuiltInResource &resources)
 {
-    if (profile != EEsProfile && version >= 430 && version < 440) {
+    if (profile != EEsProfile && version >= 140 && version < 440) {   // [appgl-local] was >= 430
         symbolTable.setVariableExtensions("gl_MaxTransformFeedbackBuffers", 1, &E_GL_ARB_enhanced_layouts);
         symbolTable.setVariableExtensions("gl_MaxTransformFeedbackInterleavedComponents", 1, &E_GL_ARB_enhanced_layouts);
     }
