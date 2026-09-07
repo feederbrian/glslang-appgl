@@ -1445,7 +1445,9 @@ struct TShaderQualifiers {
         if (src.pointMode)
             pointMode = true;
         for (int i = 0; i < 3; ++i) {
-            if (src.localSize[i] > 1)
+            // [appgl-local] A later occurrence overrides an earlier one even when it is 1: a declared
+            // local_size_* of 1 is set, not default (localSizeNotDefault tells the two apart).
+            if (src.localSizeNotDefault[i] || src.localSize[i] > 1)
                 localSize[i] = src.localSize[i];
         }
         for (int i = 0; i < 3; ++i) {

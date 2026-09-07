@@ -6714,22 +6714,20 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
         return;
     }
     if (id == TQualifier::getLayoutPackingString(ElpPacked)) {
-        if (spvVersion.spv != 0) {
-            if (spvVersion.vulkanRelaxed)
-                return; // silently ignore qualifier
-            else
-                spvRemoved(loc, "packed");
-        }
+        // [appgl-local] Under relaxed Vulkan rules the declared packing is recorded rather than dropped, so
+        // that the enhanced-layouts align/offset legality checks in declareBlock can see it; declareBlock
+        // then lays the block out exactly as it did when the packing was ignored.
+        if (spvVersion.spv != 0 && !spvVersion.vulkanRelaxed)
+            spvRemoved(loc, "packed");
         publicType.qualifier.layoutPacking = ElpPacked;
         return;
     }
     if (id == TQualifier::getLayoutPackingString(ElpShared)) {
-        if (spvVersion.spv != 0) {
-            if (spvVersion.vulkanRelaxed)
-                return; // silently ignore qualifier
-            else
-                spvRemoved(loc, "shared");
-        }
+        // [appgl-local] Under relaxed Vulkan rules the declared packing is recorded rather than dropped, so
+        // that the enhanced-layouts align/offset legality checks in declareBlock can see it; declareBlock
+        // then lays the block out exactly as it did when the packing was ignored.
+        if (spvVersion.spv != 0 && !spvVersion.vulkanRelaxed)
+            spvRemoved(loc, "shared");
         publicType.qualifier.layoutPacking = ElpShared;
         return;
     }
@@ -10649,6 +10647,22 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
         memberQualifier = newMemberQualification;
     }
 
+    // [appgl-local] The declared packed/shared packing was kept through the checks above. The relaxed
+    // path lays such blocks out as std140/std430 (the relaxed defaults): drop it from the block, as if it
+    // had never been recorded, and give the default and the members that inherited it the relaxed layout.
+    if (spvVersion.vulkanRelaxed &&
+        (defaultQualification.layoutPacking == ElpPacked || defaultQualification.layoutPacking == ElpShared)) {
+        const TLayoutPacking relaxedPacking = currentBlockQualifier.storage == EvqBuffer ? ElpStd430 : ElpStd140;
+        defaultQualification.layoutPacking = relaxedPacking;
+        if (currentBlockQualifier.layoutPacking == ElpPacked || currentBlockQualifier.layoutPacking == ElpShared)
+            currentBlockQualifier.layoutPacking = ElpNone;
+        for (unsigned int member = 0; member < typeList.size(); ++member) {
+            TQualifier& memberQualifier = typeList[member].type->getQualifier();
+            if (memberQualifier.layoutPacking == ElpPacked || memberQualifier.layoutPacking == ElpShared)
+                memberQualifier.layoutPacking = relaxedPacking;
+        }
+    }
+
     layoutMemberLocationArrayCheck(loc, memberWithLocation, arraySizes);
 
     // Ensure that the block has an XfbBuffer assigned. This is needed
@@ -10663,6 +10677,25 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
 
     // Process the members
     fixBlockLocations(loc, currentBlockQualifier, typeList, memberWithLocation, memberWithoutLocation);
+    // [appgl-local] "The offset must be a multiple of the size of the first component of the first qualified
+    // variable or block member ... if applied to an aggregate containing a double or 64-bit integer, the
+    // offset must also be a multiple of 8." layoutTypeCheck applies this to variables; a block's offset is
+    // consumed by fixXfbOffsets below, so the block is checked here.
+    if (currentBlockQualifier.hasXfbOffset() && typeList.size() > 0) {
+        bool aggregate64Bit = false;
+        int firstComponentSize = 0;
+        for (unsigned int member = 0; member < typeList.size(); ++member) {
+            bool member64Bit = false, member32Bit = false, member16Bit = false;
+            intermediate.computeTypeXfbSize(*typeList[member].type, member64Bit, member32Bit, member16Bit);
+            if (member == 0)
+                firstComponentSize = member64Bit ? 8 : member32Bit ? 4 : member16Bit ? 2 : 0;
+            aggregate64Bit = aggregate64Bit || member64Bit;
+        }
+        if (firstComponentSize > 0 && ! IsMultipleOfPow2(currentBlockQualifier.layoutXfbOffset, firstComponentSize))
+            error(loc, "must be a multiple of size of first component", "xfb_offset", "");
+        else if (aggregate64Bit && ! IsMultipleOfPow2(currentBlockQualifier.layoutXfbOffset, 8))
+            error(loc, "type contains double or 64-bit integer; xfb_offset must be a multiple of 8", "xfb_offset", "");
+    }
     fixXfbOffsets(currentBlockQualifier, typeList);
     fixBlockUniformOffsets(currentBlockQualifier, typeList);
     fixBlockUniformLayoutMatrix(currentBlockQualifier, &typeList, nullptr);
@@ -11045,7 +11078,9 @@ void TParseContext::fixBlockUniformOffsets(TQualifier& qualifier, TTypeList& typ
 
             // GLSL: "It is a compile-time error to specify an offset that is smaller than the offset of the previous
             // member in the block or that lies within the previous member of the block"
-            if (spvVersion.spv == 0) {
+            // [appgl-local] The GLSL rule holds under relaxed Vulkan rules as well: this front end serves an
+            // OpenGL implementation, whose conformance rows expect the error.
+            if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed) {
                 if (memberQualifier.layoutOffset < offset)
                     error(memberLoc, "cannot lie in previous members", "offset", "");
 
