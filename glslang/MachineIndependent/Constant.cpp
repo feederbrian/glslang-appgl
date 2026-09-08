@@ -1103,6 +1103,7 @@ TIntermTyped* TIntermediate::fold(TIntermAggregate* aggrNode)
     switch (aggrNode->getOp()) {
     case EOpAtan:
     case EOpPow:
+    case EOpLdexp:
     case EOpMin:
     case EOpMax:
     case EOpMix:
@@ -1180,6 +1181,21 @@ TIntermTyped* TIntermediate::fold(TIntermAggregate* aggrNode)
             case EOpPow:
                 newConstArray[comp].setDConst(pow(childConstUnions[0][arg0comp].getDConst(), childConstUnions[1][arg1comp].getDConst()));
                 break;
+            case EOpLdexp: {
+                // [appgl-local] ldexp(x, exp) with constant arguments folds (a
+                // constant array size may be written with it). A subnormal result
+                // flushes to a signed zero, which GLSL permits and the conformance
+                // sources expect; float operands are evaluated at float precision.
+                int e = childConstUnions[1][arg1comp].getIConst();
+                if (children[0]->getAsTyped()->getBasicType() == EbtDouble) {
+                    double x = childConstUnions[0][arg0comp].getDConst(), r = std::ldexp(x, e);
+                    newConstArray[comp].setDConst(std::isnormal(r) ? r : std::copysign(0.0, x));
+                } else {
+                    float x = static_cast<float>(childConstUnions[0][arg0comp].getDConst()), r = std::ldexp(x, e);
+                    newConstArray[comp].setDConst(std::isnormal(r) ? r : std::copysign(0.0f, x));
+                }
+                break;
+            }
             case EOpMod:
             {
                 double arg0 = childConstUnions[0][arg0comp].getDConst();

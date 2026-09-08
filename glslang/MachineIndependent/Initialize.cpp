@@ -2334,7 +2334,8 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_ARB_shader_group_vote
-    if (profile != EEsProfile && version >= 430) {
+    // [appgl-local] from 1.50 under the extension (bound below).
+    if (profile != EEsProfile && version >= 150) {
         commonBuiltins.append(
             "bool anyInvocationARB(bool);"
             "bool allInvocationsARB(bool);"
@@ -5619,7 +5620,9 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_ARB_derivative_control
-    if (profile != EEsProfile && version >= 400) {
+    // [appgl-local] declared from 1.50 (the extension gate below 4.50 is set in
+    // identifyBuiltIns); the conformance sources enable the extension on 1.50.
+    if (profile != EEsProfile && version >= 150) {
         stageBuiltins[EShLangFragment].append(derivativeControls);
         stageBuiltins[EShLangFragment].append("\n");
     }
@@ -9334,7 +9337,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
             symbolTable.setFunctionExtensions("readInvocationARB",      1, &E_GL_ARB_shader_ballot);
             symbolTable.setFunctionExtensions("readFirstInvocationARB", 1, &E_GL_ARB_shader_ballot);
 
-            if (version >= 430) {
+            if (version >= 150) {
                 symbolTable.setFunctionExtensions("anyInvocationARB",       1, &E_GL_ARB_shader_group_vote);
                 symbolTable.setFunctionExtensions("allInvocationsARB",      1, &E_GL_ARB_shader_group_vote);
                 symbolTable.setFunctionExtensions("allInvocationsEqualARB", 1, &E_GL_ARB_shader_group_vote);
@@ -11655,7 +11658,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
             symbolTable.relateToOperator("readInvocationARB",               EOpReadInvocation);
             symbolTable.relateToOperator("readFirstInvocationARB",          EOpReadFirstInvocation);
 
-            if (version >= 430) {
+            if (version >= 150) {
                 symbolTable.relateToOperator("anyInvocationARB",            EOpAnyInvocation);
                 symbolTable.relateToOperator("allInvocationsARB",           EOpAllInvocations);
                 symbolTable.relateToOperator("allInvocationsEqualARB",      EOpAllInvocationsEqual);
@@ -11945,7 +11948,8 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         break;
 
     case EShLangFragment:
-        if (profile != EEsProfile && version >= 400) {
+        // [appgl-local] bound from 1.50 to match the declaration above.
+        if (profile != EEsProfile && version >= 150) {
             symbolTable.relateToOperator("dFdxFine",     EOpDPdxFine);
             symbolTable.relateToOperator("dFdyFine",     EOpDPdyFine);
             symbolTable.relateToOperator("fwidthFine",   EOpFwidthFine);
