@@ -9481,7 +9481,15 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
                 BuiltInVariable("gl_SampleMaskIn",    EbvSampleMask,     symbolTable);
                 symbolTable.setVariableExtensions("gl_SampleMaskIn", Num_AEP_core_gpu_shader5, AEP_core_gpu_shader5);
 
-                BuiltInVariable("gl_NumSamples",     EbvSampleMask,     symbolTable);
+                // [appgl-local] gl_NumSamples is a uniform (declared above for every
+                // version once the SPIR-V gate was lifted), never a built-in variable.
+                // Upstream binds it to EbvSampleMask here -- harmless while the
+                // declaration was gated off SPIR-V, but with it on, the binding
+                // decorated the uniform `BuiltIn SampleMask`, an OUTPUT, and every
+                // read of gl_NumSamples below 4.00 came out of the MSL backend as
+                // `out.gl_SampleMask`, which does not compile. The 4.00+ branch has no
+                // such binding and its shaders compile and run; this makes the two
+                // branches agree. The extension registration below still applies.
 
                 symbolTable.setVariableExtensions("gl_SampleMask",     1, &E_GL_ARB_sample_shading);
                 symbolTable.setVariableExtensions("gl_SampleID",       1, &E_GL_ARB_sample_shading);
