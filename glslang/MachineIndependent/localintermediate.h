@@ -985,6 +985,10 @@ public:
     bool getPixelCenterInteger() const { return pixelCenterInteger; }
     void setTexCoordRedeclared() { texCoordBuiltinRedeclared = true; }
     bool getTexCoordRedeclared() const { return texCoordBuiltinRedeclared; }
+    // The qualifiers a gl_FragCoord redeclaration wrote, as opposed to the
+    // effective origin flags, which a Vulkan client seeds upper-left.
+    void setFragCoordRedeclQualifiers(bool upperLeft, bool pixelCenter)
+        { fragCoordRedeclOriginUpperLeft = upperLeft; fragCoordRedeclPixelCenterInteger = pixelCenter; }
     void addBlendEquation(TBlendEquationShift b) { blendEquations |= (1 << b); }
     unsigned int getBlendEquations() const { return blendEquations; }
     bool setXfbBufferStride(int buffer, unsigned stride)
@@ -1286,6 +1290,9 @@ protected:
     bool pixelCenterInteger;
     bool originUpperLeft;
     bool texCoordBuiltinRedeclared;
+    bool fragCoordRedeclOriginUpperLeft = false;
+    bool fragCoordRedeclPixelCenterInteger = false;
+    bool fragCoordUsedUnredeclared = false; // merged: some unit uses gl_FragCoord without redeclaring it
     TVertexSpacing vertexSpacing;
     TVertexOrder vertexOrder;
     TInterlockOrdering interlockOrdering;
