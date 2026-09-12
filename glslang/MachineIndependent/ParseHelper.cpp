@@ -6675,6 +6675,7 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
 
 
             intermediate.setTexCoordRedeclared();
+            intermediate.setFragCoordRedeclQualifiers(publicType.originUpperLeft, publicType.pixelCenterInteger);
             if (publicType.pixelCenterInteger)
                 intermediate.setPixelCenterInteger();
             if (publicType.originUpperLeft)

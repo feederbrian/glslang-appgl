@@ -579,8 +579,31 @@ void TIntermediate::mergeModes(TInfoSink& infoSink, TIntermediate& unit)
     else if (unit.outputPrimitive != ElgNone && outputPrimitive != unit.outputPrimitive)
         error(infoSink, "Contradictory output layout primitives");
 
-    if (originUpperLeft != unit.originUpperLeft || pixelCenterInteger != unit.pixelCenterInteger)
-        error(infoSink, "gl_FragCoord redeclarations must match across shaders");
+    // GLSL 1.50 4.3.8.1: every redeclaration of gl_FragCoord must carry the
+    // same qualifiers, and once any unit redeclares it, every unit with a
+    // static use must redeclare it too. A unit that neither redeclares nor
+    // uses gl_FragCoord says nothing about the origin. Compare the qualifiers
+    // as written: the effective flags are seeded upper-left by a Vulkan client.
+    const bool unitUsesUnredeclared = !unit.texCoordBuiltinRedeclared && unit.inIoAccessed("gl_FragCoord");
+    if (unit.texCoordBuiltinRedeclared) {
+        if (texCoordBuiltinRedeclared) {
+            if (fragCoordRedeclOriginUpperLeft != unit.fragCoordRedeclOriginUpperLeft ||
+                fragCoordRedeclPixelCenterInteger != unit.fragCoordRedeclPixelCenterInteger)
+                error(infoSink, "gl_FragCoord redeclarations must match across shaders");
+        } else {
+            if (fragCoordUsedUnredeclared)
+                error(infoSink, "gl_FragCoord must be redeclared in every fragment shader that uses it when any fragment shader redeclares it");
+            originUpperLeft = unit.originUpperLeft;
+            pixelCenterInteger = unit.pixelCenterInteger;
+            fragCoordRedeclOriginUpperLeft = unit.fragCoordRedeclOriginUpperLeft;
+            fragCoordRedeclPixelCenterInteger = unit.fragCoordRedeclPixelCenterInteger;
+            texCoordBuiltinRedeclared = true;
+        }
+    } else if (unitUsesUnredeclared) {
+        if (texCoordBuiltinRedeclared)
+            error(infoSink, "gl_FragCoord must be redeclared in every fragment shader that uses it when any fragment shader redeclares it");
+        fragCoordUsedUnredeclared = true;
+    }
 
     // The GLSL specification requires that at least one compilation unit
     // must declare the vertex spacing layout, but not all units need to do so.
