@@ -4893,9 +4893,12 @@ bool TParseContext::lineContinuationCheck(const TSourceLoc& loc, bool endOfComme
         if (! lineContinuationAllowed)
             warn(loc, "not allowed in this version", message, "");
         return true;
-    } else {
+    } else if (isEsProfile()) {
         profileRequires(loc, EEsProfile, 300, nullptr, message);
-        profileRequires(loc, ~EEsProfile, 420, E_GL_ARB_shading_language_420pack, message);
+    } else {
+        // Desktop GL front ends (Mesa's glcpp and the vendor drivers) join backslash-newline at every version, and
+        // Piglit expects that. Pre-4.20 comment semantics stay in the endOfComment branch above.
+        return true;
     }
 
     return lineContinuationAllowed;
