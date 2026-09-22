@@ -375,6 +375,16 @@ public:
     void vkRelaxedRemapFunctionParameter(TFunction*, TParameter&, std::vector<int>* newParams = nullptr);
     TIntermNode* vkRelaxedRemapFunctionArgument(const TSourceLoc&, TFunction*, TIntermTyped*);
     TIntermTyped* vkRelaxedRemapDotDereference(const TSourceLoc&, TIntermTyped&, const TType&, const TString&);
+    // An opaque struct member reached through one or more arrays is hoisted as ONE flattened array symbol
+    // (see ForEachOpaqueLeaf); keyed by the subscript-free member path ("s.tex").
+    struct VkRelaxedHoistedOpaqueArray {
+        TString symbolName;        // the hoisted symbol, dimension sizes in place of subscripts ("s[4].tex[2]")
+        std::vector<int> dims;     // every array dimension on the path, outermost first
+        int leafDims = 0;          // how many of the trailing dims belong to the member itself
+    };
+    std::map<TString, VkRelaxedHoistedOpaqueArray> vkRelaxedHoistedOpaqueArrays;
+    TIntermTyped* vkRelaxedHoistedElement(const TSourceLoc&, const TString& skeleton, const std::vector<TIntermTyped*>& indices);
+    TIntermTyped* vkRelaxedHoistedElementByName(const TSourceLoc&, const TString& elementName);
 
     void assignError(const TSourceLoc&, const char* op, TString left, TString right);
     void unaryOpError(const TSourceLoc&, const char* op, TString operand);
