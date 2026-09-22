@@ -2561,6 +2561,12 @@ TIntermConstantUnion* TIntermediate::addConstantUnion(double d, TBasicType baseT
             d = 0.0;
         }
     }
+    // A float constant is a single-precision value: round it before any
+    // constant folding sees it, so int(degrees(3.1415926535)) folds to 180
+    // as on every single-precision implementation, not to 179 from the
+    // exact double.
+    if (baseType == EbtFloat)
+        d = static_cast<double>(static_cast<float>(d));
 
     TConstUnionArray unionArray(1);
     unionArray[0].setDConst(d);
