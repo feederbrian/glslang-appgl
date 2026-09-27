@@ -632,6 +632,11 @@ protected:
     //    array-sizing declarations
     //
     TVector<TSymbol*> ioArraySymbolResizeList;
+
+    // Built-in blocks redeclared in this stage through redeclareBuiltinBlock(), keyed by block
+    // name and storage qualifier ("gl_PerVertex/out"). A member of such a block cannot be
+    // redeclared again outside the block redeclaration.
+    TSet<TString> redeclaredBuiltinBlocks;
 };
 
 } // end namespace glslang
