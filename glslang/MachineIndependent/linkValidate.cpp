@@ -1159,9 +1159,11 @@ void TIntermediate::mergeLinkerObjects(TInfoSink& infoSink, TIntermSequence& lin
         if (language == EShLangGeometry && unitStage == EShLangGeometry)
         {
             TIntermSymbol* unitSymbol = unitLinkerObjects[unitLinkObj]->getAsSymbolNode();
+            // Only PROVIDED sizes (sized arrays and the layout) must match; a size implied by static
+            // usage in a unit that declares no input layout need only fit the primitive's vertex count.
             if (unitSymbol->isArray() && unitSymbol->getQualifier().storage == EvqVaryingIn && unitSymbol->getQualifier().builtIn == EbvNone)
                 if ((unitSymbol->getArraySizes()->isImplicitlySized() &&
-                        unitSymbol->getArraySizes()->getImplicitSize() != TQualifier::mapGeometryToSize(getInputPrimitive())) ||
+                        unitSymbol->getArraySizes()->getImplicitSize() > TQualifier::mapGeometryToSize(getInputPrimitive())) ||
                     (! unitSymbol->getArraySizes()->isImplicitlySized() &&
                         unitSymbol->getArraySizes()->getDimSize(0) != TQualifier::mapGeometryToSize(getInputPrimitive())))
                     error(infoSink, "Not all array sizes match across all geometry shaders in the program");
@@ -1706,6 +1708,26 @@ void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
             error(infoSink, "At least one shader must specify an output layout primitive");
         if (vertices == TQualifier::layoutNotSet)
             error(infoSink, "At least one shader must specify a layout(max_vertices = value)");
+        // A user input array whose unit declared no input layout is still implicitly sized here;
+        // it must fit the primitive and takes the primitive's vertex count (an unsized array that
+        // survives linking would become a runtime array, which a geometry input cannot be).
+        if (inputPrimitive != ElgNone && treeRoot != nullptr) {
+            const int primitiveSize = TQualifier::mapGeometryToSize(inputPrimitive);
+            TIntermSequence& linkerObjects = findLinkerObjects()->getSequence();
+            for (std::size_t i = 0; i < linkerObjects.size(); ++i) {
+                TIntermSymbol* symbol = linkerObjects[i]->getAsSymbolNode();
+                if (symbol == nullptr || ! symbol->isArray())
+                    continue;
+                TType& type = symbol->getWritableType();
+                if (type.getQualifier().storage != EvqVaryingIn || type.getQualifier().builtIn != EbvNone ||
+                    ! type.getArraySizes()->isImplicitlySized() || type.isSizedArray())
+                    continue;
+                if (type.getArraySizes()->getImplicitSize() > primitiveSize)
+                    error(infoSink, "Not all array sizes match across all geometry shaders in the program");
+                else
+                    type.changeOuterArraySize(primitiveSize);
+            }
+        }
         break;
     case EShLangFragment:
         // for GL_ARB_post_depth_coverage, EarlyFragmentTest is set automatically in

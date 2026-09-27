@@ -6618,6 +6618,20 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
         if (! symbol)
             return nullptr;
 
+        // A member of a built-in block that this stage redeclared through a block redeclaration
+        // cannot be redeclared again outside that block (whether or not the block listed it).
+        if (! builtIn && symbol->getAsAnonMember() != nullptr) {
+            const TType& containerType = symbol->getAsAnonMember()->getAnonContainer().getType();
+            TString redeclaredKey(containerType.getTypeName());
+            redeclaredKey.append("/");
+            redeclaredKey.append(GetStorageQualifierString(containerType.getQualifier().storage));
+            if (redeclaredBuiltinBlocks.find(redeclaredKey) != redeclaredBuiltinBlocks.end()) {
+                error(loc, "cannot redeclare a member of a redeclared built-in block outside the block redeclaration",
+                      identifier.c_str(), "");
+                return nullptr;
+            }
+        }
+
         // If it wasn't at a built-in level, then it's already been redeclared;
         // that is, this is a redeclaration of a redeclaration; reuse that initial
         // redeclaration.  Otherwise, make the new one.
@@ -6812,6 +6826,15 @@ void TParseContext::redeclareBuiltinBlock(const TSourceLoc& loc, TTypeList& newT
         return;
     }
 
+    // An anonymous redeclaration is located through its first member, which finds the anonymous
+    // built-in block of the OTHER direction when the block of this direction carries an instance
+    // name (a geometry shader's gl_in[]). Such a block must be redeclared with its instance name.
+    if (instanceName == nullptr && block->getType().getQualifier().storage != currentBlockQualifier.storage) {
+        error(loc, "built-in block of this storage was declared with an instance name; the redeclaration must keep it",
+              blockName.c_str(), "");
+        return;
+    }
+
     // Fix XFB stuff up, it applies to the order of the redeclaration, not
     // the order of the original members.
     if (currentBlockQualifier.storage == EvqVaryingOut && globalOutputDefaults.hasXfbBuffer()) {
@@ -6968,6 +6991,14 @@ void TParseContext::redeclareBuiltinBlock(const TSourceLoc& loc, TTypeList& newT
     }
 
     symbolTable.insert(*block);
+
+    // Remember the redeclaration: no member of this block may now be redeclared outside it.
+    {
+        TString redeclaredKey(blockName);
+        redeclaredKey.append("/");
+        redeclaredKey.append(GetStorageQualifierString(type.getQualifier().storage));
+        redeclaredBuiltinBlocks.insert(redeclaredKey);
+    }
 
     // Check for general layout qualifier errors
     layoutObjectCheck(loc, *block);
