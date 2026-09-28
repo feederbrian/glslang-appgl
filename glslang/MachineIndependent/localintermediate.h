@@ -394,6 +394,11 @@ public:
 
     int getVersion() const { return version; }
     EProfile getProfile() const { return profile; }
+    // The version the client's source declared before any rewrite it applied (0 = unknown). A
+    // link that resolves calls across units by implicit conversion consults it, since GLSL 1.10
+    // has no implicit conversions while a rewritten source may carry a later version.
+    void setSourceVersion(int v) { sourceVersion = v; }
+    int getSourceVersion() const { return sourceVersion; }
     void setSpv(const SpvVersion& s)
     {
         spvVersion = s;
@@ -1221,6 +1226,7 @@ protected:
     void mergeErrorCheck(TInfoSink&, const TIntermSymbol&, const TIntermSymbol&);
     void checkCallGraphCycles(TInfoSink&);
     void checkCallGraphBodies(TInfoSink&, bool keepUncalled);
+    int resolveCrossUnitCall(TInfoSink&, TCall&, TIntermSequence& functionSequence);
     void inOutLocationCheck(TInfoSink&);
     void sharedBlockCheck(TInfoSink&);
     bool userOutputUsed() const;
@@ -1247,6 +1253,7 @@ protected:
 
     EProfile profile;                           // source profile
     int version;                                // source version
+    int sourceVersion = 0;                      // the client's pre-rewrite source version, 0 when unknown
     SpvVersion spvVersion;
     TIntermNode* treeRoot;
     std::set<std::string> requestedExtensions;  // cumulation of all enabled or required extensions; not connected to what subset of the shader used them

@@ -481,6 +481,7 @@ public:
     void addProcesses(const std::vector<std::string>&);
     void setUniqueId(unsigned long long id);
     void setOverrideVersion(int version);
+    void setSourceVersion(int version);   // the version the source declared before the client rewrote it (0 = unknown)
     void setDebugInfo(bool debugInfo);
 
     // IO resolver binding data: see comments in ShaderLang.cpp
