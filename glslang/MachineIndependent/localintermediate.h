@@ -1320,6 +1320,7 @@ protected:
     EProfile profile;                           // source profile
     int version;                                // source version
     int sourceVersion = 0;                      // the client's pre-rewrite source version, 0 when unknown
+    int mergedUnitCount = 0;                    // how many other units were merged into this one
     SpvVersion spvVersion;
     TIntermNode* treeRoot;
     std::unordered_map<const TTypeList*, const TTypeList*> structSources;
