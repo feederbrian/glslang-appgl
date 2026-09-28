@@ -1511,6 +1511,7 @@ storage_qualifier
 
         $$.init($1.loc);
         $$.qualifier.storage = EvqVaryingIn;
+        $$.qualifier.deprecatedStorage = true;
     }
     | VARYING {
         parseContext.checkDeprecated($1.loc, ENoProfile, 130, "varying");
@@ -1525,6 +1526,7 @@ storage_qualifier
             $$.qualifier.storage = EvqVaryingOut;
         else
             $$.qualifier.storage = EvqVaryingIn;
+        $$.qualifier.deprecatedStorage = true;
     }
     | PATCH {
         parseContext.globalCheck($1.loc, "patch");

@@ -7357,6 +7357,7 @@ yyreduce:
 
         (yyval.interm.type).init((yyvsp[0].lex).loc);
         (yyval.interm.type).qualifier.storage = EvqVaryingIn;
+        (yyval.interm.type).qualifier.deprecatedStorage = true;
     }
 #line 7362 "MachineIndependent/glslang_tab.cpp"
     break;
@@ -7376,6 +7377,7 @@ yyreduce:
             (yyval.interm.type).qualifier.storage = EvqVaryingOut;
         else
             (yyval.interm.type).qualifier.storage = EvqVaryingIn;
+        (yyval.interm.type).qualifier.deprecatedStorage = true;
     }
 #line 7381 "MachineIndependent/glslang_tab.cpp"
     break;

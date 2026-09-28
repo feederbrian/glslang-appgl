@@ -5278,6 +5278,8 @@ void TParseContext::mergeQualifiers(const TSourceLoc& loc, TQualifier& dst, cons
     else if (src.storage != EvqTemporary &&
              src.storage != EvqGlobal)
         error(loc, "too many storage qualifiers", GetStorageQualifierString(src.storage), "");
+    if (src.deprecatedStorage)
+        dst.deprecatedStorage = true;
 
     // Precision qualifiers
     if (! force && src.precision != EpqNone && dst.precision != EpqNone)
@@ -10707,6 +10709,12 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
     blockQualifierCheck(loc, currentBlockQualifier, instanceName != nullptr);
     if (arraySizes != nullptr) {
         arraySizesCheck(loc, currentBlockQualifier, arraySizes, nullptr, false);
+        // a uniform or shader storage block array names as many buffer bindings as it has elements, so it declares its size;
+        // an unsized outer dimension is a runtime descriptor array, which needs the extension that provides them
+        if (! arraySizes->isSized() && (currentBlockQualifier.storage == EvqUniform || currentBlockQualifier.storage == EvqBuffer) &&
+            ! extensionTurnedOn(E_GL_EXT_nonuniform_qualifier))
+            error(loc, currentBlockQualifier.storage == EvqUniform ? "uniform block array declarations must specify an array size"
+                                                                    : "shader storage block array declarations must specify an array size", "[]", "");
         arrayOfArrayVersionCheck(loc, arraySizes);
         if (arraySizes->getNumDims() > 1)
             requireProfile(loc, ~EEsProfile, "array-of-array of block");
@@ -10719,6 +10727,9 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
         const TSourceLoc& memberLoc = typeList[member].loc;
         if (memberQualifier.storage != EvqTemporary && memberQualifier.storage != EvqGlobal && memberQualifier.storage != currentBlockQualifier.storage)
             error(memberLoc, "member storage qualifier cannot contradict block storage qualifier", memberType.getFieldName().c_str(), "");
+        // the deprecated 'attribute' and 'varying' keywords are not allowed on a block member, even where they name the block's storage
+        if (memberQualifier.deprecatedStorage)
+            error(memberLoc, "deprecated storage qualifier not allowed on a block member", memberType.getFieldName().c_str(), "");
         memberQualifier.storage = currentBlockQualifier.storage;
         globalQualifierFixCheck(memberLoc, memberQualifier);
         // APPGL: the "must be qualified as flat" rule at globalQualifierTypeCheck()
