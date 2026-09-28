@@ -520,6 +520,7 @@ public:
         makeTemporary();
         declaredBuiltIn = EbvNone;
         noContraction = false;
+        deprecatedStorage = false;
         nullInit = false;
         spirvByReference = false;
         spirvLiteral = false;
@@ -592,6 +593,7 @@ public:
     static_assert(EbvLast < 256, "need to increase size of TBuiltInVariable bitfields!");
     TPrecisionQualifier precision : 3;
     bool invariant    : 1; // require canonical treatment for cross-shader invariance
+    bool deprecatedStorage : 1; // the storage came from the deprecated 'attribute' or 'varying' keyword
     bool centroid     : 1;
     bool smooth       : 1;
     bool flat         : 1;
