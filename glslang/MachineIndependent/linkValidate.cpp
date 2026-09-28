@@ -97,6 +97,7 @@ void TIntermediate::warn(TInfoSink& infoSink, const TSourceLoc* loc, EShMessages
 //
 void TIntermediate::merge(TInfoSink& infoSink, TIntermediate& unit)
 {
+    ++mergedUnitCount;
     mergeCallGraphs(infoSink, unit);
     mergeModes(infoSink, unit);
     mergeTrees(infoSink, unit);
@@ -1872,6 +1873,10 @@ int TIntermediate::resolveCrossUnitCall(TInfoSink& infoSink, TCall& call, TInter
 {
     const size_t paren = call.callee.find('(');
     if (paren == TString::npos)
+        return -1;
+    // Only a link of several units resolves across them: a single unit that calls a body-less prototype
+    // keeps the missing body (the client may compile each unit alone before linking the stage's units).
+    if (mergedUnitCount == 0)
         return -1;
     // GLSL 1.10 has no implicit conversions: a source the client declared at 1.10 keeps the exact rule
     // even when the client rewrote it to a later version before compiling.
