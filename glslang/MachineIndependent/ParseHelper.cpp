@@ -12052,6 +12052,12 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
         TVariable* blockNameVar = new TVariable(blockName, blockNameType);
         if (! symbolTable.insert(*blockNameVar)) {
             TSymbol* existingName = symbolTable.find(*blockName);
+            // A function of this name refuses the insert too, and functions are keyed by their
+            // mangled names, so the plain-name lookup finds nothing: report the redefinition.
+            if (existingName == nullptr) {
+                error(loc, "block name cannot redefine a non-block name", blockName->c_str(), "");
+                return nullptr;
+            }
             if (existingName->getType().getBasicType() == EbtBlock) {
                 if (existingName->getType().getQualifier().storage == blockType.getQualifier().storage) {
                     error(loc, "Cannot reuse block name within the same interface:", blockName->c_str(), "%s", blockType.getStorageQualifierString());
