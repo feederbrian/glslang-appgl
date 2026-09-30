@@ -7592,6 +7592,8 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
             dst.layoutLocation = src.layoutLocation;
         if (src.hasOffset())
             dst.layoutOffset = src.layoutOffset;
+        if (src.explicitOffset)
+            dst.explicitOffset = true;
         if (src.hasSet())
             dst.layoutSet = src.layoutSet;
         if (src.layoutBinding != TQualifier::layoutBindingEnd)

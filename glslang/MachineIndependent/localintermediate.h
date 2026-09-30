@@ -1152,6 +1152,7 @@ public:
     static void updateOffset(const TType& parentType, const TType& memberType, int& offset, int& memberSize);
     static int getOffset(const TType& type, int index);
     static int getBlockSize(const TType& blockType);
+    static void layoutBlockAfterImplicitSizing(TType& blockType);
     static int computeBufferReferenceTypeSize(const TType&);
     static bool isIoResizeArray(const TType& type, EShLanguage language);
 
