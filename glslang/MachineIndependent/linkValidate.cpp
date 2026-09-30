@@ -2448,7 +2448,10 @@ int TIntermediate::computeTypeLocationSize(const TType& type, EShLanguage stage)
     if (type.isVector()) {
         if (stage == EShLangVertex && type.getQualifier().isPipeInput())
             return 1;
-        if (type.getBasicType() == EbtDouble && type.getVectorSize() > 2)
+        // AppGL: 64-bit integer vectors follow the double rule; i64vec3 / u64vec3 / i64vec4 / u64vec4
+        // take two consecutive locations, int64_t / uint64_t and their 2-vectors take one.
+        if ((type.getBasicType() == EbtDouble || type.getBasicType() == EbtInt64 ||
+             type.getBasicType() == EbtUint64) && type.getVectorSize() > 2)
             return 2;
         else
             return 1;
