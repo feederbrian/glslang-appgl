@@ -2118,12 +2118,27 @@ bool TProgram::crossStageCheck(EShMessages messages) {
         TFinalLinkTraverser() { }
         virtual ~TFinalLinkTraverser() { }
 
+        static bool blockHasUnsizedNonLastMember(const TType& blockType)
+        {
+            const TTypeList& members = *blockType.getStruct();
+            for (size_t m = 0; m + 1 < members.size(); ++m)
+                if (members[m].type->isUnsizedArray())
+                    return true;
+            return false;
+        }
+
         virtual void visitSymbol(TIntermSymbol* symbol)
         {
             // Implicitly size arrays.
             // If an unsized array is left as unsized, it effectively
             // becomes run-time sized.
-            symbol->getWritableType().adoptImplicitArraySizes(false);
+            TType& type = symbol->getWritableType();
+            const bool relayout = type.getBasicType() == EbtBlock && blockHasUnsizedNonLastMember(type);
+            type.adoptImplicitArraySizes(false);
+            // A block laid out when declared, with a member array that only link
+            // time could size, gets its offsets computed again from the final types.
+            if (relayout)
+                TIntermediate::layoutBlockAfterImplicitSizing(type);
         }
     } finalLinkTraverser;
 

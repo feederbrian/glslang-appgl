@@ -2981,6 +2981,40 @@ int TIntermediate::getBlockSize(const TType& blockType)
     return lastOffset + lastMemberSize;
 }
 
+// Members of a block declared with std140, std430 or scalar packing receive their offsets when the
+// block is declared, where an array sized only by the constant indices that use it still counts as
+// one element. Once link time has given such an array its size, lay the block out again from the
+// final member types, keeping the offsets the shader declared.
+void TIntermediate::layoutBlockAfterImplicitSizing(TType& blockType)
+{
+    if (blockType.getBasicType() != EbtBlock)
+        return;
+    const TQualifier& blockQualifier = blockType.getQualifier();
+    const TLayoutPacking packing = blockQualifier.layoutPacking;
+    if (packing != ElpStd140 && packing != ElpStd430 && packing != ElpScalar)
+        return;
+    TTypeList& members = *blockType.getWritableStruct();
+    for (const TTypeLoc& member : members)          // laid out when declared: every member has an offset
+        if (! member.type->getQualifier().hasOffset())
+            return;
+    int offset = 0;
+    for (TTypeLoc& member : members) {
+        TQualifier& memberQualifier = member.type->getQualifier();
+        const TLayoutMatrix subMatrixLayout = memberQualifier.layoutMatrix;
+        int memberSize;
+        int dummyStride;
+        int memberAlignment = getMemberAlignment(*member.type, memberSize, dummyStride, packing,
+            subMatrixLayout != ElmNone ? subMatrixLayout == ElmRowMajor : blockQualifier.layoutMatrix == ElmRowMajor);
+        if (memberQualifier.explicitOffset)
+            offset = std::max(offset, memberQualifier.layoutOffset);
+        if (memberQualifier.hasAlign())
+            memberAlignment = std::max(memberAlignment, memberQualifier.layoutAlign);
+        RoundToPow2(offset, memberAlignment);
+        memberQualifier.layoutOffset = offset;
+        offset += memberSize;
+    }
+}
+
 int TIntermediate::computeBufferReferenceTypeSize(const TType& type)
 {
     assert(type.isReference());

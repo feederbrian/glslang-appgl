@@ -1029,6 +1029,7 @@ public:
         layoutMatrix = ElmNone;
         layoutPacking = ElpNone;
         layoutOffset = layoutNotSet;
+        explicitOffset = false;
         layoutAlign = layoutNotSet;
         layoutMemberOffset = layoutNotSet;
 
