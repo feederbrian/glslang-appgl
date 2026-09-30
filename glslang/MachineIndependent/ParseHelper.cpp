@@ -3330,6 +3330,11 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
                                                         E_GL_NV_gpu_shader5};
         switch (callNode.getOp()) {
         case EOpTextureGather:
+            // texture4() (GL_AMD_texture_texture4) is this operation with the
+            // default component; its own extension, checked when the call was
+            // resolved, is its only requirement at every desktop version.
+            if (fnCandidate.getName() == "texture4")
+                break;
             // More than two arguments needs gpu_shader5, and rectangular or shadow needs gpu_shader5,
             // otherwise, need GL_ARB_texture_gather.
             if (fnCandidate.getParamCount() > 2 || fnCandidate[0].type->getSampler().dim == EsdRect || fnCandidate[0].type->getSampler().shadow) {

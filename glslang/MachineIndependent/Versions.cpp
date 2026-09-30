@@ -230,6 +230,7 @@ void TParseVersions::initializeExtensionBehavior()
     extensionBehavior[E_GL_MESA_shader_integer_functions]    = EBhDisable;
     extensionBehavior[E_GL_ARB_fragment_layer_viewport]       = EBhDisable;
     extensionBehavior[E_GL_AMD_conservative_depth]            = EBhDisable;
+    extensionBehavior[E_GL_AMD_texture_texture4]              = EBhDisable;
     extensionBehavior[E_GL_ARB_shader_storage_buffer_object] = EBhDisable;
     extensionBehavior[E_GL_ARB_shading_language_packing]     = EBhDisable;
     extensionBehavior[E_GL_ARB_texture_query_lod]            = EBhDisable;
@@ -559,6 +560,7 @@ void TParseVersions::getPreamble(std::string& preamble)
             "#define GL_MESA_shader_integer_functions 1\n"
             "#define GL_ARB_fragment_layer_viewport 1\n"
             "#define GL_AMD_conservative_depth 1\n"
+            "#define GL_AMD_texture_texture4 1\n"
             "#define GL_ARB_shading_language_packing 1\n"
             "#define GL_ARB_cull_distance 1\n"
             "#define GL_ARB_post_depth_coverage 1\n"

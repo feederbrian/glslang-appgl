@@ -1361,6 +1361,16 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
         );
     }
 
+    // GL_AMD_texture_texture4
+    // texture4() returns the four base-level texels of the 2x2 bilinear footprint,
+    // first component of each, in textureGather's order. Declared for every desktop
+    // version; the extension gate (setFunctionExtensions below) makes it callable.
+    if (profile != EEsProfile) {
+        commonBuiltins.append(
+            "vec4 texture4(sampler2D, vec2);"
+            "\n");
+    }
+
     // GL_AMD_shader_trinary_minmax
     // Declared for every desktop version: the extension gate below (setFunctionExtensions on
     // min3/max3/mid3, all desktop profiles) is what makes them callable, and the corpus written
@@ -9392,6 +9402,9 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
             symbolTable.setFunctionExtensions("mid3", 1, &E_GL_AMD_shader_trinary_minmax);
         }
 
+        if (profile != EEsProfile)
+            symbolTable.setFunctionExtensions("texture4", 1, &E_GL_AMD_texture_texture4);
+
         if (profile != EEsProfile) {
             symbolTable.setVariableExtensions("gl_SIMDGroupSizeAMD", 1, &E_GL_AMD_gcn_shader);
             SpecialQualifier("gl_SIMDGroupSizeAMD", EvqVaryingIn, EbvSubGroupSize, symbolTable);
@@ -11576,6 +11589,7 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         symbolTable.relateToOperator("subpassLoadMS",           EOpSubpassLoadMS);
 
         symbolTable.relateToOperator("textureGather",           EOpTextureGather);
+        symbolTable.relateToOperator("texture4",                EOpTextureGather);
         symbolTable.relateToOperator("textureGatherOffset",     EOpTextureGatherOffset);
         symbolTable.relateToOperator("textureGatherOffsets",    EOpTextureGatherOffsets);
 
