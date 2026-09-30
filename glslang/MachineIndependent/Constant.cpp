@@ -259,7 +259,12 @@ TIntermTyped* TIntermConstantUnion::fold(TOperator op, const TIntermTyped* right
 
     case EOpMod:
         for (int i = 0; i < newComps; i++) {
-            if (rightUnionArray[i] == 0)
+            // A 64-bit divisor is zero only when all of its bits are.
+            const bool zeroDivisor =
+                getType().getBasicType() == EbtInt64 ? rightUnionArray[i].getI64Const() == 0 :
+                getType().getBasicType() == EbtUint64 ? rightUnionArray[i].getU64Const() == 0 :
+                rightUnionArray[i] == 0;
+            if (zeroDivisor)
                 newConstArray[i] = leftUnionArray[i];
             else {
                 switch (getType().getBasicType()) {
@@ -922,6 +927,10 @@ TIntermTyped* TIntermConstantUnion::fold(TOperator op, const TType& returnType) 
                 newConstArray[i].setDConst(fabs(unionArray[i].getDConst()));
             else if (unionArray[i].getType() == EbtInt)
                 newConstArray[i].setIConst(abs(unionArray[i].getIConst()));
+            else if (unionArray[i].getType() == EbtInt64)
+                newConstArray[i].setI64Const(unionArray[i].getI64Const() < 0
+                                                 ? -unionArray[i].getI64Const()
+                                                 : unionArray[i].getI64Const());
             else
                 newConstArray[i] = unionArray[i];
             break;
@@ -929,6 +938,8 @@ TIntermTyped* TIntermConstantUnion::fold(TOperator op, const TType& returnType) 
             #define SIGN(X) (X == 0 ? 0 : (X < 0 ? -1 : 1))
             if (unionArray[i].getType() == EbtDouble)
                 newConstArray[i].setDConst(SIGN(unionArray[i].getDConst()));
+            else if (unionArray[i].getType() == EbtInt64)
+                newConstArray[i].setI64Const(SIGN(unionArray[i].getI64Const()));
             else
                 newConstArray[i].setIConst(SIGN(unionArray[i].getIConst()));
             break;
@@ -1478,8 +1489,18 @@ TIntermTyped* TIntermediate::fold(TIntermAggregate* aggrNode)
                 newConstArray[comp].setBConst(childConstUnions[0][arg0comp] != childConstUnions[1][arg1comp]);
                 break;
             case EOpMix:
-                if (!children[0]->getAsTyped()->isFloatingDomain())
-                    return aggrNode;
+                if (!children[0]->getAsTyped()->isFloatingDomain()) {
+                    // 64-bit integer operands come with a boolean selector: the result is
+                    // one of the operands, unchanged.
+                    const TBasicType operandType = children[0]->getAsTyped()->getBasicType();
+                    if ((operandType != EbtInt64 && operandType != EbtUint64) ||
+                        children[2]->getAsTyped()->getBasicType() != EbtBool)
+                        return aggrNode;
+                    newConstArray[comp] = childConstUnions[2][arg2comp].getBConst()
+                        ? childConstUnions[1][arg1comp]
+                        : childConstUnions[0][arg0comp];
+                    break;
+                }
                 if (children[2]->getAsTyped()->getBasicType() == EbtBool) {
                     newConstArray[comp].setDConst(childConstUnions[2][arg2comp].getBConst()
                         ? childConstUnions[1][arg1comp].getDConst()

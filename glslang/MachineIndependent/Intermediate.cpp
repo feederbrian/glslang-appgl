@@ -1613,7 +1613,10 @@ bool TIntermediate::canImplicitlyPromote(TBasicType from, TBasicType to, TOperat
             case EbtInt:
             case EbtUint:
             case EbtInt64:
-                return true;
+                // Below 4.50 the promotion belongs to a 64-bit integer extension.
+                return version >= 450 ||
+                       numericFeatures.contains(TNumericFeatures::gpu_shader_int64) ||
+                       numericFeatures.contains(TNumericFeatures::nv_gpu_shader5_types);
             case EbtInt16:
             case EbtUint16:
                 return numericFeatures.contains(TNumericFeatures::gpu_shader_int16) ||
@@ -1627,7 +1630,9 @@ bool TIntermediate::canImplicitlyPromote(TBasicType from, TBasicType to, TOperat
         case EbtInt64:
             switch (from) {
             case EbtInt:
-                return true;
+                return version >= 450 ||
+                       numericFeatures.contains(TNumericFeatures::gpu_shader_int64) ||
+                       numericFeatures.contains(TNumericFeatures::nv_gpu_shader5_types);
             case EbtInt8:
                 return numericFeatures.contains(TNumericFeatures::nv_gpu_shader5_types);
             case EbtInt16:
