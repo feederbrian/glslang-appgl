@@ -11558,8 +11558,14 @@ void TParseContext::invariantCheck(const TSourceLoc& loc, const TQualifier& qual
 
     bool pipeOut = qualifier.isPipeOutput();
     bool pipeIn = qualifier.isPipeInput();
+    // Desktop GLSL 4.20 through 4.50 still list `invariant centroid in` among the
+    // fragment inputs (section 4.3.4); GLSL 4.60 is the first to make an invariant
+    // input an error (section 4.13). Before 4.60 a non-vertex input may carry the
+    // keyword; it has no effect on the input.
+    const bool inputMayBeInvariant = !isEsProfile() && version < 460 &&
+                                     pipeIn && language != EShLangVertex;
     if ((version >= 300 && isEsProfile()) || (!isEsProfile() && version >= 420)) {
-        if (! pipeOut)
+        if (! pipeOut && ! inputMayBeInvariant)
             error(loc, "can only apply to an output", "invariant", "");
     } else {
         if ((language == EShLangVertex && pipeIn) || (! pipeOut && ! pipeIn))
