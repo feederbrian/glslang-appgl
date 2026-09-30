@@ -3991,7 +3991,10 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
         }
 
         if (profile != EEsProfile && version < 450) {
-            if ((*argp)[0]->getAsTyped()->getBasicType() != EbtFloat &&
+            // The 64-bit overloads belong to the 64-bit integer extensions.
+            if ((*argp)[0]->getAsTyped()->getBasicType() != EbtInt64 &&
+                (*argp)[0]->getAsTyped()->getBasicType() != EbtUint64 &&
+                (*argp)[0]->getAsTyped()->getBasicType() != EbtFloat &&
                 (*argp)[0]->getAsTyped()->getBasicType() != EbtDouble &&
                 (*argp)[1]->getAsTyped()->getBasicType() != EbtFloat &&
                 (*argp)[1]->getAsTyped()->getBasicType() != EbtDouble &&

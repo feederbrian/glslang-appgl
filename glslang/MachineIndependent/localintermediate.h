@@ -270,6 +270,7 @@ public:
         gpu_shader_int16                          = 1 << 10,
         gpu_shader_half_float                     = 1 << 11,
         nv_gpu_shader5_types                      = 1 << 12,
+        gpu_shader_int64                          = 1 << 13,
     } feature;
     void insert(feature f) { features |= f; }
     void erase(feature f) { features &= ~f; }

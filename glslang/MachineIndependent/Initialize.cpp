@@ -1183,7 +1183,10 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
         "\n");
     }
 
-    if ((profile != EEsProfile && version >= 450) || (profile == EEsProfile && version >= 310)) {
+    // The arithmetic overloads are declared for every desktop version a 64-bit integer
+    // extension can be enabled in; below 4.50 they take part in overload resolution only
+    // while such an extension is enabled (the promotion to a 64-bit type is gated on it).
+    if ((profile != EEsProfile && version >= 140) || (profile == EEsProfile && version >= 310)) {
         commonBuiltins.append(
 
             "int64_t abs(int64_t);"
@@ -1274,6 +1277,13 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "uint64_t packUint2x32(uvec2);"
             "ivec2    unpackInt2x32(int64_t);"
             "uvec2    unpackUint2x32(uint64_t);"
+
+            "\n"
+        );
+    }
+
+    if ((profile != EEsProfile && version >= 450) || (profile == EEsProfile && version >= 310)) {
+        commonBuiltins.append(
 
             "bvec2 lessThan(i64vec2, i64vec2);"
             "bvec3 lessThan(i64vec3, i64vec3);"

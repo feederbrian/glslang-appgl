@@ -1178,6 +1178,8 @@ void TParseVersions::updateExtensionBehavior(int line, const char* extension, co
         intermediate.updateNumericFeature(TNumericFeatures::shader_implicit_conversions, on);
     else if (strcmp(extension, "GL_ARB_gpu_shader_fp64") == 0)
         intermediate.updateNumericFeature(TNumericFeatures::gpu_shader_fp64, on);
+    else if (strcmp(extension, "GL_ARB_gpu_shader_int64") == 0)
+        intermediate.updateNumericFeature(TNumericFeatures::gpu_shader_int64, on);
     else if (strcmp(extension, "GL_AMD_gpu_shader_int16") == 0)
         intermediate.updateNumericFeature(TNumericFeatures::gpu_shader_int16, on);
     else if (strcmp(extension, "GL_AMD_gpu_shader_half_float") == 0)
@@ -1598,6 +1600,13 @@ void TParseVersions::int64Check(const TSourceLoc& loc, const char* op, bool buil
                                            E_GL_NV_gpu_shader5,
                                            E_GL_EXT_shader_explicit_arithmetic_types_int64};
         requireExtensions(loc, std::size(extensions), extensions, op);
+        if (extensionTurnedOn(E_GL_ARB_gpu_shader_int64)) {
+            // The ARB extension is enabled by sources written from GLSL 1.40 on, where
+            // there is no profile yet.
+            requireProfile(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, op);
+            profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 140, nullptr, op);
+            return;
+        }
         requireProfile(loc, ECoreProfile | ECompatibilityProfile, op);
         if (extensionTurnedOn(E_GL_NV_gpu_shader5))
             profileRequires(loc, ECoreProfile | ECompatibilityProfile, 150, nullptr, op);
