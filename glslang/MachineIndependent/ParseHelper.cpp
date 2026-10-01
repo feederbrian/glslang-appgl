@@ -4316,7 +4316,10 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
 
     if (callNode.isSubgroup()) {
         // these require SPIR-V 1.3
-        if (spvVersion.spv > 0 && spvVersion.spv < EShTargetSpv_1_3)
+        // [appgl-local] except under the relaxed GL rules: that module is read
+        // in-process by the MSL translator, which accepts the group operations at
+        // any SPIR-V version.
+        if (spvVersion.spv > 0 && spvVersion.spv < EShTargetSpv_1_3 && !spvVersion.vulkanRelaxed)
             error(loc, "requires SPIR-V 1.3", "subgroup op", "");
 
         // Check that if extended types are being used that the correct extensions are enabled.

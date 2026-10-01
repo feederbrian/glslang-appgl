@@ -2316,7 +2316,8 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_ARB_shader_ballot
-    if (profile != EEsProfile && version >= 450) {
+    // [appgl-local] from 1.50 under the extension (bound in identifyBuiltIns).
+    if (profile != EEsProfile && version >= 150) {
         commonBuiltins.append(
             "uint64_t ballotARB(bool);"
 
@@ -7182,7 +7183,8 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     }
 
     // GL_ARB_shader_ballot
-    if (profile != EEsProfile && version >= 450) {
+    // [appgl-local] from 1.50 under the extension, like the functions above.
+    if (profile != EEsProfile && version >= 150) {
         const char* ballotDecls =
             "uniform uint gl_SubGroupSizeARB;"
             "in uint     gl_SubGroupInvocationARB;"
@@ -9957,17 +9959,21 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         }
 
         // E_GL_NV_gpu_shader5
+        // [appgl-local] the 64-bit pack / unpack and double-bits functions also belong to
+        // GL_ARB_gpu_shader_int64, which the desktop front end accepts below 4.50: bind them
+        // to either extension. The half-float pack functions stay NV-only.
         if (profile != EEsProfile && version < 450) {
-            symbolTable.setFunctionExtensions("packInt2x32",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("packUint2x32",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("unpackInt2x32",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("unpackUint2x32",     1, &E_GL_NV_gpu_shader5);
+            const char* int64PackExts[] = { E_GL_NV_gpu_shader5, E_GL_ARB_gpu_shader_int64 };
+            symbolTable.setFunctionExtensions("packInt2x32",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("packUint2x32",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("unpackInt2x32",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("unpackUint2x32",     2, int64PackExts);
             symbolTable.setFunctionExtensions("packFloat2x16",     1, &E_GL_NV_gpu_shader5);
             symbolTable.setFunctionExtensions("unpackFloat2x16",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("doubleBitsToInt64",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("doubleBitsToUint64",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("int64BitsToDouble",     1, &E_GL_NV_gpu_shader5);
-            symbolTable.setFunctionExtensions("uint64BitsToDouble",     1, &E_GL_NV_gpu_shader5);
+            symbolTable.setFunctionExtensions("doubleBitsToInt64",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("doubleBitsToUint64",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("int64BitsToDouble",     2, int64PackExts);
+            symbolTable.setFunctionExtensions("uint64BitsToDouble",     2, int64PackExts);
         }
 
         // E_GL_ARB_shader_atomic_counter_ops
