@@ -450,6 +450,9 @@ public:
     void mergeObjectLayoutQualifiers(TQualifier& dest, const TQualifier& src, bool inheritOnly);
     void checkRepeatedLocalSize(const TSourceLoc&, const TShaderQualifiers& dst, const TShaderQualifiers& src);
     void layoutObjectCheck(const TSourceLoc&, const TSymbol&);
+    // A pipeline input or output with a location must fit below the stage's location limit. A block
+    // member counts its own arrays; the per-vertex array of a whole object takes no locations.
+    void pipeLocationLimitCheck(const TSourceLoc&, const TType&, bool blockMember);
     void layoutMemberLocationArrayCheck(const TSourceLoc&, bool memberWithLocation, TArraySizes* arraySizes);
     void layoutTypeCheck(const TSourceLoc&, const TType&);
     void layoutQualifierCheck(const TSourceLoc&, const TQualifier&);
