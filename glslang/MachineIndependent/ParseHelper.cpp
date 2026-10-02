@@ -7666,6 +7666,60 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
     }
 }
 
+// [appgl-local] The number of input locations and of output locations of a stage is limited
+// (ARB_separate_shader_objects: implementation-dependent, no less than a quarter of the stage's maximum
+// input or output component count). This front end takes exactly that quarter, four components to a
+// location. A pipeline input or output
+// declared with a location must fit below that number, counting every location its type takes (one per
+// array element and per matrix column, two for a dvec3 or dvec4); a program that uses a location at or past
+// the limit fails to link. The outer array of a per-vertex interface takes no locations of its own, so it
+// is dropped for a whole object; a block member's arrays are its own. The error carries its own message so
+// that a GL implementation can defer it to link time. Vertex inputs are counted against the vertex
+// attributes and fragment outputs against the draw buffers, by their own rules.
+void TParseContext::pipeLocationLimitCheck(const TSourceLoc& loc, const TType& type, bool blockMember)
+{
+    const TQualifier& qualifier = type.getQualifier();
+    const bool input = qualifier.storage == EvqVaryingIn;
+    if (! qualifier.hasLocation() || (! input && qualifier.storage != EvqVaryingOut))
+        return;
+
+    int maxComponents = 0;
+    switch (language) {
+    case EShLangVertex:
+        maxComponents = input ? 0 : resources.maxVertexOutputComponents;
+        break;
+    case EShLangTessControl:
+        maxComponents = input ? resources.maxTessControlInputComponents : resources.maxTessControlOutputComponents;
+        break;
+    case EShLangTessEvaluation:
+        maxComponents = input ? resources.maxTessEvaluationInputComponents : resources.maxTessEvaluationOutputComponents;
+        break;
+    case EShLangGeometry:
+        maxComponents = input ? resources.maxGeometryInputComponents : resources.maxGeometryOutputComponents;
+        break;
+    case EShLangFragment:
+        maxComponents = input ? resources.maxFragmentInputComponents : 0;
+        break;
+    default:
+        break;
+    }
+    const int available = maxComponents / 4;
+    if (available <= 0)
+        return;
+
+    int size;
+    if (! blockMember && type.isArray() && qualifier.isArrayedIo(language)) {
+        TType elementType(type, 0);
+        size = intermediate.computeTypeLocationSize(elementType, language);
+    } else
+        size = intermediate.computeTypeLocationSize(type, language);
+
+    const int first = (int)qualifier.layoutLocation;
+    if (first + size > available)
+        error(loc, "exceeds the stage's location limit", "location", "(%s locations %d to %d; the stage has %d)",
+              input ? "input" : "output", first, first + size - 1, available);
+}
+
 // Do error layout error checking given a full variable/block declaration.
 void TParseContext::layoutObjectCheck(const TSourceLoc& loc, const TSymbol& symbol)
 {
@@ -7674,6 +7728,8 @@ void TParseContext::layoutObjectCheck(const TSourceLoc& loc, const TSymbol& symb
 
     // first, cross check WRT to just the type
     layoutTypeCheck(loc, type);
+    // [appgl-local] the whole object's locations against the stage's limit
+    pipeLocationLimitCheck(loc, type, false);
 
     // now, any remaining error checking based on the object itself
 
@@ -10970,8 +11026,12 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
     fixBlockUniformOffsets(currentBlockQualifier, typeList);
     fixBlockUniformLayoutMatrix(currentBlockQualifier, &typeList, nullptr);
     fixBlockUniformLayoutPacking(currentBlockQualifier, &typeList, nullptr);
-    for (unsigned int member = 0; member < typeList.size(); ++member)
+    for (unsigned int member = 0; member < typeList.size(); ++member) {
         layoutTypeCheck(typeList[member].loc, *typeList[member].type);
+        // [appgl-local] a member with a location against the stage's limit; the per-vertex array
+        // belongs to the block instance, so every array of the member takes locations
+        pipeLocationLimitCheck(typeList[member].loc, *typeList[member].type, true);
+    }
 
     if (memberWithPerViewQualifier) {
         for (unsigned int member = 0; member < typeList.size(); ++member) {
