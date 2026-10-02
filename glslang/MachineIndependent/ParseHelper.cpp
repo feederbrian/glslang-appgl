@@ -74,13 +74,21 @@ TParseContext::TParseContext(TSymbolTable& symbolTable, TIntermediate& interm, b
 
     setPrecisionDefaults();
 
+    // [appgl-local] "The initial state of compilation is as if the following were declared:
+    //     layout(shared, column_major) uniform;
+    //     layout(shared, column_major) buffer;"
+    // Under relaxed Vulkan rules that initial shared packing is kept, as a declared one is (setLayoutQualifier),
+    // so a block that names no packing of its own may not use offset or align, which need std140 or std430;
+    // declareBlock then lays the block out as std140 (uniform) or std430 (buffer), as it did before.
+    const bool initialPackingShared = spvVersion.spv == 0 || spvVersion.vulkanRelaxed;
+
     globalUniformDefaults.clear();
     globalUniformDefaults.layoutMatrix = ElmColumnMajor;
-    globalUniformDefaults.layoutPacking = spvVersion.spv != 0 ? ElpStd140 : ElpShared;
+    globalUniformDefaults.layoutPacking = initialPackingShared ? ElpShared : ElpStd140;
 
     globalBufferDefaults.clear();
     globalBufferDefaults.layoutMatrix = ElmColumnMajor;
-    globalBufferDefaults.layoutPacking = spvVersion.spv != 0 ? ElpStd430 : ElpShared;
+    globalBufferDefaults.layoutPacking = initialPackingShared ? ElpShared : ElpStd430;
 
     globalInputDefaults.clear();
     globalOutputDefaults.clear();
@@ -11995,9 +12003,9 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
         memberQualifier = newMemberQualification;
     }
 
-    // [appgl-local] The declared packed/shared packing was kept through the checks above. The relaxed
-    // path lays such blocks out as std140/std430 (the relaxed defaults): drop it from the block, as if it
-    // had never been recorded, and give the default and the members that inherited it the relaxed layout.
+    // [appgl-local] A packed or shared packing, declared or the initial one, was kept through the checks
+    // above. The relaxed path lays such blocks out as std140/std430: drop it from the block, as if it had
+    // never been recorded, and give the default and the members that inherited it the relaxed layout.
     if (spvVersion.vulkanRelaxed &&
         (defaultQualification.layoutPacking == ElpPacked || defaultQualification.layoutPacking == ElpShared)) {
         const TLayoutPacking relaxedPacking = currentBlockQualifier.storage == EvqBuffer ? ElpStd430 : ElpStd140;
