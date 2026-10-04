@@ -9863,6 +9863,30 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
     }
 
     if (initializer) {
+        // [appgl-local] The default uniform block carries no initial values (the GL client applies them), so
+        // the value is dropped here, but the array sizes it gives are part of the uniform's type. An array declared
+        // without a size takes it from its initializer, in every dimension of an array of arrays, sized as
+        // executeInitializer sizes any initialized array: the outermost dimension from the initializer's outer size,
+        // an inner one from the same dimension of an initializer with as many dimensions. A dimension it leaves
+        // unsized meets the check below.
+        if (type.isArray() && type.getArraySizes()->hasUnsized()) {
+            TType skeletalType;
+            skeletalType.shallowCopy(type);
+            skeletalType.getQualifier().makeTemporary();
+            TIntermTyped* sizedInitializer = convertInitializerList(loc, skeletalType, initializer);
+            if (sizedInitializer != nullptr) {
+                const TType& initializerType = sizedInitializer->getType();
+                if (initializerType.isSizedArray() && type.isUnsizedArray())
+                    type.changeOuterArraySize(initializerType.getOuterArraySize());
+                if (initializerType.isArrayOfArrays() && type.isArrayOfArrays() &&
+                    initializerType.getArraySizes()->getNumDims() == type.getArraySizes()->getNumDims()) {
+                    for (int d = 1; d < type.getArraySizes()->getNumDims(); ++d) {
+                        if (type.getArraySizes()->getDimSize(d) == UnsizedArraySize)
+                            type.getArraySizes()->setDimSize(d, initializerType.getArraySizes()->getDimSize(d));
+                    }
+                }
+            }
+        }
         warn(loc, "Ignoring initializer for uniform", identifier.c_str(), "");
         initializer = nullptr;
     }
