@@ -5728,7 +5728,11 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
         profileRequires(loc, ~EEsProfile, 130, nullptr, "non-float shader input/output");
     }
 
-    if (!qualifier.flat && !qualifier.isExplicitInterpolation() && !qualifier.isPervertexNV() && !qualifier.isPervertexEXT()) {
+    // [appgl-local] A fragment input qualified perprimitiveEXT (or perprimitiveNV) carries one value for its
+    // whole primitive and is never interpolated, so the rule that integer and double inputs be flat leaves it
+    // out, as it leaves out the per-vertex inputs.
+    if (!qualifier.flat && !qualifier.isExplicitInterpolation() && !qualifier.isPervertexNV() && !qualifier.isPervertexEXT() &&
+        !qualifier.isPerPrimitive()) {
         if (isTypeInt(publicType.basicType) ||
             publicType.basicType == EbtDouble ||
             (publicType.userDef && (   publicType.userDef->containsBasicType(EbtInt)
@@ -11856,7 +11860,9 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
             language == EShLangFragment &&
             currentBlockQualifier.storage == EvqVaryingIn &&
             ! memberQualifier.flat && ! memberQualifier.isExplicitInterpolation() &&
-            ! memberQualifier.isPervertexNV() && ! memberQualifier.isPervertexEXT()) {
+            ! memberQualifier.isPervertexNV() && ! memberQualifier.isPervertexEXT() &&
+            // [appgl-local] members of a per-primitive block, or per-primitive members, are never interpolated
+            ! currentBlockQualifier.isPerPrimitive() && ! memberQualifier.isPerPrimitive()) {
             if (memberType.containsBasicType(EbtInt)  || memberType.containsBasicType(EbtUint) ||
                 memberType.contains8BitInt()          || memberType.contains16BitInt()         ||
                 memberType.contains64BitInt()         || memberType.containsDouble()) {
