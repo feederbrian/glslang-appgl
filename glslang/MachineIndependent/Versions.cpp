@@ -1290,6 +1290,14 @@ void TParseVersions::extensionRequires(const TSourceLoc &loc, const char * const
         auto iter = extensionMinSpv.find(TString(extension));
         if (iter != extensionMinSpv.end())
             minSpvVersion = iter->second;
+        // [appgl-local] Under the relaxed Vulkan rules the GL implementation translates the module in-process to the
+        // Metal shading language and compiles fragment shaders at SPIR-V 1.0. A fragment shader enables
+        // GL_EXT_mesh_shader to read per-primitive inputs, which a SPIR-V 1.0 module carries as decorated stage
+        // inputs, so in the fragment stage the extension keeps the SPIR-V version the client asks for. Task and mesh
+        // shaders still meet the table's minimum (the implementation compiles them at SPIR-V 1.4), and so does every
+        // other extension.
+        if (spvVersion.vulkanRelaxed && language == EShLangFragment && strcmp(extension, E_GL_EXT_mesh_shader) == 0)
+            minSpvVersion = 0;
         requireSpv(loc, extension, minSpvVersion);
     }
 
