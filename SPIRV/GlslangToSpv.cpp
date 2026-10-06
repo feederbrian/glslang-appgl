@@ -2789,6 +2789,24 @@ bool TGlslangToSpvTraverser::visitUnary(glslang::TVisit /* visit */, glslang::TI
         // So, this has to be block.lastMember.length().
         // SPV wants "block" and member number as the operands, go get them.
 
+        // [appgl-local] Or the array was declared without a size and is not the last member of a shader storage
+        // block (GL_ARB_shader_storage_buffer_object): the link has given it its size, one more than the largest
+        // constant index the shaders of the stage use, or 1, and its length is that size, a constant. For a
+        // variable it is read from the array the module declares for it, which the shaders of the stage share.
+        if (node->getOperand()->getType().isSizedArray()) {
+            unsigned int size = (unsigned int)node->getOperand()->getType().getOuterArraySize();
+            if (const glslang::TIntermSymbol* symbol = node->getOperand()->getAsSymbolNode()) {
+                const spv::Id declared = builder.getContainedTypeId(builder.getTypeId(getSymbolId(symbol)));
+                if (builder.isArrayType(declared))
+                    size = builder.getNumTypeConstituents(declared);
+            }
+            builder.clearAccessChain();
+            builder.setAccessChainRValue(node->getType().contains64BitInt()
+                                             ? builder.makeInt64Constant((long long)size)
+                                             : builder.makeIntConstant((int)size));
+            return false;
+        }
+
         uint32_t bits = node->getType().contains64BitInt() ? 64 : 32;
 
         spv::Id length;

@@ -2419,6 +2419,9 @@ void TParseContext::computeBuiltinPrecisions(TIntermTyped& node, const TFunction
 TIntermNode* TParseContext::handleReturnValue(const TSourceLoc& loc, TIntermTyped* value)
 {
     storage16BitAssignmentCheck(loc, value->getType(), "return");
+    // [appgl-local] Returning a value reads it, as an initializer or an operand does, so a variable declared
+    // writeonly cannot be returned (only the writeonly check of the reads is made here).
+    TParseContextBase::rValueErrorCheck(loc, "return", value);
 
     functionReturnsValue = true;
     TIntermBranch* branch = nullptr;
@@ -2544,6 +2547,13 @@ TIntermTyped* TParseContext::handleLengthMethod(const TSourceLoc& loc, TFunction
                         error(loc, "", function->getName().c_str(), "array must first be sized by a redeclaration or layout qualifier");
                     else if (isRuntimeLength(*intermNode->getAsTyped())) {
                         // Create a unary op and let the back end handle it
+                        return intermediate.addBuiltInFunctionCall(loc, EOpArrayLength, true, intermNode, function->getType());
+                    } else if (! isEsProfile() && extensionTurnedOn(E_GL_ARB_shader_storage_buffer_object)) {
+                        // [appgl-local] GL_ARB_shader_storage_buffer_object: "If an array has not been explicitly
+                        // sized and is not the last declared member of a shader storage block, the value returned by
+                        // the length method is not a constant expression and will be determined when a program is
+                        // linked." The operation stays in the tree; the back end emits the size the link gave the
+                        // array.
                         return intermediate.addBuiltInFunctionCall(loc, EOpArrayLength, true, intermNode, function->getType());
                     } else
                         error(loc, "", function->getName().c_str(), "array must be declared with a size before using this method");
@@ -10894,6 +10904,15 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
             error(memberLoc, "member cannot have a spirv_decorate_id qualifier", memberType.getFieldName().c_str(), "");
         if ((currentBlockQualifier.storage == EvqUniform || currentBlockQualifier.storage == EvqBuffer) && (memberQualifier.isInterpolation() || memberQualifier.isAuxiliary()))
             error(memberLoc, "member of uniform or buffer block cannot have an auxiliary or interpolation qualifier", memberType.getFieldName().c_str(), "");
+        // [appgl-local] "Memory qualifiers are only supported in the declarations of image variables, buffer
+        // variables, and shader storage blocks; it is an error to use such qualifiers in any other declarations."
+        // A memory qualifier on a uniform, input or output block, or on one of its members (the block's own ones
+        // are inherited just above), is refused; an opaque member is judged by the opaque-member rule below.
+        if ((currentBlockQualifier.storage == EvqUniform || currentBlockQualifier.storage == EvqVaryingIn ||
+             currentBlockQualifier.storage == EvqVaryingOut) &&
+            memberQualifier.isMemoryQualifierImageAndSSBOOnly() && ! memberType.containsOpaque())
+            error(memberLoc, "memory qualifiers can only be used on shader storage blocks and their members",
+                  memberType.getFieldName().c_str(), "");
         if (memberType.isArray())
             arraySizesCheck(memberLoc, currentBlockQualifier, memberType.getArraySizes(), nullptr, member == typeList.size() - 1);
         if (memberQualifier.hasOffset()) {
