@@ -7882,7 +7882,15 @@ void TParseContext::layoutTypeCheck(const TSourceLoc& loc, const TType& type)
         switch (qualifier.storage) {
         case EvqVaryingIn:
         case EvqVaryingOut:
-            if (type.getBasicType() == EbtBlock)
+            // [appgl-local] A location on an input or output block came with GLSL 4.40 and
+            // GL_ARB_enhanced_layouts, which added it for interface matching by location between separate
+            // programs; the GL_ARB_separate_shader_objects text and GLSL 4.10 to 4.30 still forbid it.
+            // Programs written for separate shader objects place blocks this way, so the relaxed path
+            // accepts it when GL_ARB_separate_shader_objects is enabled or the desktop version is 4.10 or
+            // later. A location on a block member still needs GLSL 4.40 or GL_ARB_enhanced_layouts.
+            if (type.getBasicType() == EbtBlock &&
+                ! (spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                   (version >= 410 || extensionTurnedOn(E_GL_ARB_separate_shader_objects))))
                 profileRequires(loc, ~EEsProfile, 440, E_GL_ARB_enhanced_layouts, "location qualifier on in/out block");   // [appgl-local] a profile-less desktop source too
             if (type.getQualifier().isTaskMemory())
                 error(loc, "cannot apply to taskNV in/out blocks", "location", "");
