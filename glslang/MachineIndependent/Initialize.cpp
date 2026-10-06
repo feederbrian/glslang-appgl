@@ -6203,6 +6203,9 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "in highp int gl_DeviceIndex;"     // GL_EXT_device_group
             "in int gl_DrawIDARB;"             // GL_ARB_shader_draw_parameters
             "in int gl_ViewIndex;"             // GL_EXT_multiview
+            // [appgl-local] A mesh shader invocation belongs to one view of a multiview draw, as a vertex shader
+            // invocation does, and reads it the same way.
+            "in highp uint gl_ViewID_OVR;"     // GL_OVR_multiview, GL_OVR_multiview2
             "\n");
 
         stageBuiltins[EShLangTask].append(
@@ -10779,6 +10782,9 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
             // GL_EXT_multiview
             BuiltInVariable("gl_ViewIndex", EbvViewIndex, symbolTable);
             symbolTable.setVariableExtensions("gl_ViewIndex", 1, &E_GL_EXT_multiview);
+            // [appgl-local] GL_OVR_multiview, GL_OVR_multiview2: the view index, as in vertex shaders
+            symbolTable.setVariableExtensions("gl_ViewID_OVR", Num_OVR_multiview_EXTs, OVR_multiview_EXTs);
+            BuiltInVariable("gl_ViewID_OVR", EbvViewIndex, symbolTable);
 
             // GL_ARB_shader_ballot
             symbolTable.setVariableExtensions("gl_SubGroupSizeARB",       1, &E_GL_ARB_shader_ballot);
