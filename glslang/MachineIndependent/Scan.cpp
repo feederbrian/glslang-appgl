@@ -1172,12 +1172,20 @@ int TScanContext::tokenizeIdentifier()
     case WRITEONLY:
         if (parseContext.isEsProfile() && parseContext.version >= 310)
             return keyword;
+        // [appgl-local] GL_ARB_shader_storage_buffer_object: "The memory qualifiers coherent, volatile, restrict,
+        // readonly, and writeonly may be used in the declaration of buffer variables", and of shader storage
+        // blocks, in a desktop source of any version that enables the extension.
+        if (! parseContext.isEsProfile() && parseContext.extensionTurnedOn(E_GL_ARB_shader_storage_buffer_object) &&
+            (keyword == COHERENT || keyword == RESTRICT || keyword == READONLY || keyword == WRITEONLY))
+            return keyword;
         return es30ReservedFromGLSL(parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) ? 130 : 420);
     case VOLATILE:
         if (parseContext.isEsProfile() && parseContext.version >= 310)
             return keyword;
+        // [appgl-local] volatile is one of the memory qualifiers GL_ARB_shader_storage_buffer_object allows
         if (! parseContext.symbolTable.atBuiltInLevel() && (parseContext.isEsProfile() ||
-            (parseContext.version < 420 && ! parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store))))
+            (parseContext.version < 420 && ! parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) &&
+             ! parseContext.extensionTurnedOn(E_GL_ARB_shader_storage_buffer_object))))
             reservedWord();
         return keyword;
     case NONTEMPORAL:
