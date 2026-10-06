@@ -713,7 +713,13 @@ TIntermTyped* TParseContext::handleBracketDereference(const TSourceLoc& loc, TIn
             }
         } else if (language == EShLangFragment && base->getQualifier().isPipeOutput() && base->getQualifier().builtIn != EbvSampleMask)
             requireProfile(base->getLoc(), ~EEsProfile, "variable indexing fragment shader output array");
-        else if (base->getBasicType() == EbtSampler && version >= 130) {
+        // [appgl-local] GL_ARB_shader_image_load_store: "Images may be aggregated into arrays within a shader
+        // (using square brackets [ ]) and can be indexed with general integer expressions." An array of images in a
+        // desktop shader that enables the extension is not held to the constant-index rule below, which GLSL 1.30
+        // to 3.30 set for arrays of samplers; arrays of samplers keep it.
+        else if (base->getBasicType() == EbtSampler && version >= 130 &&
+                 ! (base->getType().getSampler().isImage() && profile != EEsProfile &&
+                    extensionTurnedOn(E_GL_ARB_shader_image_load_store))) {
             const char* explanation = "variable indexing sampler array";
             requireProfile(base->getLoc(), EEsProfile | ECoreProfile | ECompatibilityProfile, explanation);
             profileRequires(base->getLoc(), EEsProfile, 320, Num_AEP_gpu_shader5, AEP_gpu_shader5, explanation);
