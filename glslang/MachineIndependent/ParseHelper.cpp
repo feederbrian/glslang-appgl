@@ -1282,9 +1282,16 @@ TFunction* TParseContext::handleFunctionDeclarator(const TSourceLoc& loc, TFunct
             error(loc, "overloaded functions must have the same qualifiers", function.getName().c_str(),
                   "spirv_instruction");
         }
+        // [appgl-local] A desktop shader's own function with a noise function's parameter list hides the built-in noise
+        // functions (the built-in functions are in a scope outside the global scope, GLSL 1.20 and later): it is not a
+        // second declaration of the built-in one, so its return type and parameter qualifiers are its own. The noise
+        // functions were not declared under the relaxed Vulkan rules before, so such a shader compiled; it keeps
+        // compiling. Every other built-in function keeps the checks below.
+        const bool hidesBuiltInNoise = builtIn && ! isEsProfile() && prevDec->getBuiltInOp() == EOpNoise;
         bool parameterTypesDiffer = false;
         for (int i = 0; i < prevDec->getParamCount(); ++i) {
-            if ((*prevDec)[i].type->getQualifier().storage != function[i].type->getQualifier().storage)
+            if (! hidesBuiltInNoise &&
+                (*prevDec)[i].type->getQualifier().storage != function[i].type->getQualifier().storage)
                 error(loc, "overloaded functions must have the same parameter storage qualifiers for argument", function[i].type->getStorageQualifierString(), "%d", i+1);
 
             // APPGL: AppGL parses desktop GLSL with the Vulkan client environment
@@ -1309,7 +1316,7 @@ TFunction* TParseContext::handleFunctionDeclarator(const TSourceLoc& loc, TFunct
             if (*(*prevDec)[i].type != *function[i].type)
                 parameterTypesDiffer = true;
         }
-        if (!parameterTypesDiffer && prevDec->getType() != function.getType())
+        if (!parameterTypesDiffer && prevDec->getType() != function.getType() && ! hidesBuiltInNoise)
             error(loc, "overloaded functions must have the same return type", function.getName().c_str(), "");
 
         function.addFunctionControl(prevDec->getFunctionControl());

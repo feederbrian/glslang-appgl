@@ -1922,7 +1922,11 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
     //
     // Noise functions.
     //
-    if (spvVersion.spv == 0 && profile != EEsProfile) {
+    // [appgl-local] A desktop shader compiled under the relaxed Vulkan rules is an OpenGL shader: the GLSL version
+    // it declares has the noise functions (deprecated from 4.40, not removed), whatever code is generated from it.
+    // Only GLSL written for SPIR-V lacks them. They are declared for it as without SPIR-V; the SPIR-V back end
+    // gives each call the value GLSL 4.40 and later define, 0.0 or a vector whose components are all 0.0.
+    if ((spvVersion.spv == 0 || spvVersion.vulkanRelaxed) && profile != EEsProfile) {
         commonBuiltins.append(
             "float noise1(float x);"
             "float noise1(vec2  x);"
