@@ -3126,6 +3126,19 @@ bool TGlslangToSpvTraverser::visitUnary(glslang::TVisit /* visit */, glslang::TI
         builder.setAccessChainRValue(result);
         return false;
 
+    case glslang::EOpNoise:
+        {
+            // [appgl-local] noise1, noise2, noise3 and noise4, declared for OpenGL shaders under the relaxed Vulkan
+            // rules: "defined to return the value 0.0 or a vector whose components are all 0.0" (GLSL 4.40 and
+            // later). The argument was evaluated above, so a side effect in it still happens.
+            const spv::Id typeId = convertGlslangToSpvType(node->getType());
+            const int vectorSize = builder.isVectorType(typeId) ? builder.getNumTypeComponents(typeId) : 0;
+            result = makeSmearedConstant(builder.makeFloatConstant(0.0F), vectorSize);
+            builder.clearAccessChain();
+            builder.setAccessChainRValue(result);
+        }
+        return false;
+
     default:
         logger->missingFunctionality("unknown glslang unary");
         return true;  // pick up operand as placeholder result
