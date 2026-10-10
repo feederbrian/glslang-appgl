@@ -9489,6 +9489,27 @@ TIntermNode* TParseContext::vkRelaxedRemapFunctionArgument(const TSourceLoc& loc
                 return element;
             }
         }
+
+        // [appgl-local] An element of a sampler or image array that is a parameter of the calling function
+        // (`t[1]` in `vec4 f(in sampler2D t[2])`, a constant or a computed subscript) is a real access chain into
+        // that parameter: it is passed as written. The member paths below are spelled with their subscripts and
+        // looked up by name; such a spelling names no symbol here, and the fallback would declare a new unbound
+        // opaque variable in its place, so every element would read one texture unit.
+        TIntermTyped* chainRoot = intermTyped;
+        while (TIntermBinary* binary = chainRoot->getAsBinaryNode()) {
+            if (binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexIndirect)
+                break;
+            chainRoot = binary->getLeft();
+        }
+        const TIntermSymbol* rootSymbol = chainRoot->getAsSymbolNode();
+        if (chainRoot != intermTyped && rootSymbol != nullptr && rootSymbol->getBasicType() == EbtSampler &&
+            rootSymbol->getType().isArray() &&
+            (rootSymbol->getQualifier().storage == EvqIn || rootSymbol->getQualifier().storage == EvqConstReadOnly)) {
+            TParameter param = { 0, new TType, {} };
+            param.type->shallowCopy(intermTyped->getType());
+            function->addParameter(param);
+            return intermTyped;
+        }
     }
 
     AccessChainTraverser accessChainTraverser{};
