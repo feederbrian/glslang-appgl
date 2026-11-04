@@ -2082,6 +2082,19 @@ int TIntermediate::resolveCrossUnitCall(TInfoSink& infoSink, TCall& call, TInter
     return best->position;
 }
 
+namespace {
+
+// [appgl-local] Collects the functions called from code that a constant condition does not make unreachable: the
+// traversal reflection uses, which skips the dead side of an if or ?: whose condition is a constant expression and
+// the dead cases of a switch whose selector is one.
+class TLiveCalleeCollector : public TLiveTraverser {
+public:
+    explicit TLiveCalleeCollector(const TIntermediate& i) : TLiveTraverser(i) { }
+    bool calledLive(const TString& name) const { return liveFunctions.find(name) != liveFunctions.end(); }
+};
+
+} // end anonymous namespace
+
 //
 // See which functions are reachable from the entry point and which have bodies.
 // Reachable ones with missing bodies are errors.
@@ -2138,6 +2151,36 @@ void TIntermediate::checkCallGraphBodies(TInfoSink& infoSink, bool keepUncalled)
         }
     } while (changed);
 
+    // [appgl-local] Below GLSL 4.30 a desktop shader may call a function that has no body from code a constant
+    // condition makes unreachable (`if (false) f();`): that call is never executed and needs no definition. GLSL
+    // 4.30 and later require dead code to be error checked as live code is; ES and the strict Vulkan rules keep the
+    // error as well. Static recursion is still found through every call (the cycle check), and which bodies are
+    // kept below does not change. The live calls are collected only when a call without a body is found.
+    const bool deadCallsNeedNoBody = (spvVersion.vulkan == 0 || spvVersion.vulkanRelaxed) && ! isEsProfile() &&
+                                     version < 430;
+    TLiveCalleeCollector liveCallees(*this);
+    bool liveCalleesCollected = false;
+    const auto calledOnlyFromDeadCode = [&](const TString& callee) -> bool {
+        if (! deadCallsNeedNoBody)
+            return false;
+        if (! liveCalleesCollected) {
+            liveCalleesCollected = true;
+            liveCallees.pushFunction(getEntryPointMangledName().c_str());
+            for (TIntermNode* global : functionSequence) {
+                TIntermAggregate* aggregate = global != nullptr ? global->getAsAggregate() : nullptr;
+                if (global != nullptr && (aggregate == nullptr ||
+                                          (aggregate->getOp() != EOpFunction && aggregate->getOp() != EOpLinkerObjects)))
+                    global->traverse(&liveCallees);   // a global initializer runs before the entry point
+            }
+            while (! liveCallees.destinations.empty()) {
+                TIntermNode* function = liveCallees.destinations.back();
+                liveCallees.destinations.pop_back();
+                function->traverse(&liveCallees);
+            }
+        }
+        return ! liveCallees.calledLive(callee);
+    };
+
     // Any call-graph node set to visited but without a callee body is an error, unless the
     // merged units define the function under a signature the call's arguments convert to.
     for (TGraph::iterator call = callGraph.begin(); call != callGraph.end(); ++call) {
@@ -2145,6 +2188,8 @@ void TIntermediate::checkCallGraphBodies(TInfoSink& infoSink, bool keepUncalled)
             if (call->calleeBodyPosition == -1)
                 call->calleeBodyPosition = resolveCrossUnitCall(infoSink, *call, functionSequence);
             if (call->calleeBodyPosition == -1) {
+                if (calledOnlyFromDeadCode(call->callee))
+                    continue;   // [appgl-local] only unreachable code calls it
                 error(infoSink, "No function definition (body) found: ");
                 infoSink.info << "    " << call->callee << "\n";
             } else
