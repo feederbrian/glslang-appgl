@@ -2934,11 +2934,40 @@ TIntermTyped* TParseContext::addOutputArgumentConversions(const TFunction& funct
                 }
                 TVariable* tempArg = makeInternalVariable("tempArg", paramType);
                 tempArg->getWritableType().getQualifier().makeTemporary();
+                // [appgl-local] The l-value of an out argument is evaluated at the call, in argument order (GLSL
+                // 6.1.1: "Evaluation of an out parameter results in an l-value that is used to copy out a value when
+                // the function returns"), but the assignment that converts the value back runs after the call, when
+                // the callee may have changed what an index expression reads. Each non-constant index of the
+                // l-value is evaluated into a temporary where the argument stands, and the assignment indexes with
+                // the temporary.
+                TIntermSequence indexAssigns;
+                for (TIntermBinary* access = arguments[i]->getAsTyped()->getAsBinaryNode(); access != nullptr;
+                     access = access->getLeft()->getAsBinaryNode()) {
+                    if (access->getOp() == EOpIndexIndirect) {
+                        TIntermTyped* index = access->getRight();
+                        TVariable* tempIndex = makeInternalVariable("tempArgIndex", index->getType());
+                        tempIndex->getWritableType().getQualifier().makeTemporary();
+                        indexAssigns.push_back(intermediate.addAssign(EOpAssign,
+                            intermediate.addSymbol(*tempIndex, index->getLoc()), index, index->getLoc()));
+                        access->setRight(intermediate.addSymbol(*tempIndex, index->getLoc()));
+                    } else if (access->getOp() != EOpIndexDirect && access->getOp() != EOpIndexDirectStruct &&
+                               access->getOp() != EOpVectorSwizzle)
+                        break;
+                }
                 TIntermSymbol* tempArgNode = intermediate.addSymbol(*tempArg, intermNode.getLoc());
                 TIntermTyped* tempAssign = intermediate.addAssign(EOpAssign, arguments[i]->getAsTyped(), tempArgNode, arguments[i]->getLoc());
                 conversionTree = intermediate.growAggregate(conversionTree, tempAssign, arguments[i]->getLoc());
                 // replace the argument with another node for the same tempArg variable
                 arguments[i] = intermediate.addSymbol(*tempArg, intermNode.getLoc());
+                // [appgl-local] (index temporaries, the innermost index first; tempArg) where the argument stands
+                if (! indexAssigns.empty()) {
+                    TIntermAggregate* evaluation = nullptr;
+                    for (auto assign = indexAssigns.rbegin(); assign != indexAssigns.rend(); ++assign)
+                        evaluation = intermediate.growAggregate(evaluation, *assign, (*assign)->getLoc());
+                    evaluation = intermediate.growAggregate(evaluation, arguments[i], intermNode.getLoc());
+                    arguments[i] = intermediate.setAggregateOperator(evaluation, EOpComma, tempArg->getType(),
+                                                                     intermNode.getLoc());
+                }
             }
         }
     }
