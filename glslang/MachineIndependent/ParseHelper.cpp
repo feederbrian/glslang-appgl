@@ -3242,7 +3242,14 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
                     }
                     else if (isEsProfile())
                         error(loc, "TextureOffset does not support sampler2DArrayShadow : ", "sampler", "ES Profile");
-                    else if (version <= 420)
+                    // [appgl-local] GL_EXT_texture_shadow_lod adds
+                    //     float textureOffset(sampler2DArrayShadow sampler, vec4 P, ivec2 offset [, float bias])
+                    // in both forms to a desktop shader that enables it; the core language has the form without bias
+                    // from GLSL 4.30 only. Under the relaxed Vulkan rules a desktop shader below 4.30 that enables the
+                    // extension has the form without bias too, as it has the form with bias above.
+                    else if (version <= 420 &&
+                             ! (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed &&
+                                extensionTurnedOn(E_GL_EXT_texture_shadow_lod)))
                         error(loc, "TextureOffset does not support sampler2DArrayShadow : ", "sampler", "version <= 420");
                 }
             }
