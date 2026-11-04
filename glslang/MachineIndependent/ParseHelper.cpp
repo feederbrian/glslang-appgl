@@ -9951,6 +9951,153 @@ TVariable* TParseContext::declareNonArray(const TSourceLoc& loc, const TString& 
 }
 
 //
+// [appgl-local] GLSL 1.10 to 4.10 count a sequence whose operands are all constant expressions as a constant
+// expression: 1.10 forms a const initializer from literals, const variables "or expressions of these", and 1.20 to
+// 4.10 count "an expression formed by an operator on operands that are all constant expressions" without leaving the
+// sequence operator out, as 4.20 does. The front end builds every sequence as a temporary, so this rebuilds a const
+// initializer: a sequence whose operands are all constant becomes its last operand (the operands before it are
+// constants and have no effect), and a node above it is folded again the way the parser folds it once its operands
+// are constant (an operator, a constructor or built-in function, the selection of a component, member or element
+// inside its object, a ?: choice). A node the parser leaves unfolded (a user function call, an index outside its
+// object) keeps its rebuilt operands and stays as it is. 'folded' is set when the subtree changed; a subtree without
+// such a sequence comes back unchanged.
+//
+TIntermTyped* TParseContext::foldConstantSequences(TIntermTyped* node, bool& folded)
+{
+    if (node == nullptr || node->getAsConstantUnion() != nullptr)
+        return node;
+
+    if (TIntermAggregate* aggregate = node->getAsAggregate()) {
+        TIntermSequence& operands = aggregate->getSequence();
+        bool operandFolded = false;
+        bool allConstant = ! operands.empty();
+        for (TIntermNode*& operand : operands) {
+            TIntermTyped* typed = operand != nullptr ? operand->getAsTyped() : nullptr;
+            if (typed == nullptr) {
+                allConstant = false;
+                continue;
+            }
+            typed = foldConstantSequences(typed, operandFolded);
+            operand = typed;
+            if (typed->getAsConstantUnion() == nullptr)
+                allConstant = false;
+        }
+        if (aggregate->getOp() == EOpComma && allConstant) {
+            folded = true;
+            return operands.back()->getAsTyped();
+        }
+        if (! operandFolded)
+            return node;
+        folded = true;
+        return allConstant ? intermediate.fold(aggregate) : node;
+    }
+
+    if (TIntermBinary* binary = node->getAsBinaryNode()) {
+        bool operandFolded = false;
+        TIntermTyped* left = foldConstantSequences(binary->getLeft(), operandFolded);
+        TIntermTyped* right = foldConstantSequences(binary->getRight(), operandFolded);
+        if (! operandFolded)
+            return node;
+        folded = true;
+        binary->setLeft(left);
+        binary->setRight(right);
+        TIntermConstantUnion* constLeft = left->getAsConstantUnion();
+        if (constLeft == nullptr)
+            return node;
+        if (binary->getOp() == EOpVectorSwizzle) {
+            const TIntermAggregate* components = right->getAsAggregate();
+            if (components == nullptr || ! left->isVector())
+                return node;
+            TSwizzleSelectors<TVectorSelector> selectors;
+            for (const TIntermNode* component : components->getSequence()) {
+                const TIntermTyped* typed = component != nullptr ? component->getAsTyped() : nullptr;
+                const TIntermConstantUnion* selector = typed != nullptr ? typed->getAsConstantUnion() : nullptr;
+                if (selector == nullptr)
+                    return node;
+                selectors.push_back(selector->getConstArray()[0].getIConst());
+            }
+            return intermediate.foldSwizzle(constLeft, selectors, binary->getLoc());
+        }
+        const TIntermConstantUnion* constRight = right->getAsConstantUnion();
+        if (constRight == nullptr)
+            return node;
+        if (binary->getOp() == EOpIndexDirect || binary->getOp() == EOpIndexIndirect ||
+            binary->getOp() == EOpIndexDirectStruct) {
+            const TType& baseType = constLeft->getType();
+            if (baseType.isCoopMat() || baseType.isCoopVecOrLongVector() || baseType.isReference())
+                return node;
+            long long index = 0;
+            if (constRight->getType().contains64BitInt())
+                index = constRight->getConstArray()[0].getI64Const();
+            else if (constRight->getType().getBasicType() == EbtUint)
+                index = constRight->getConstArray()[0].getUConst();
+            else
+                index = constRight->getConstArray()[0].getIConst();
+            long long size = 0;
+            if (baseType.isArray())
+                size = baseType.isSizedArray() ? baseType.getOuterArraySize() : 0;
+            else if (baseType.isStruct())
+                size = static_cast<long long>(baseType.getStruct()->size());
+            else if (baseType.isMatrix())
+                size = baseType.getMatrixCols();
+            else if (baseType.isVector())
+                size = baseType.getVectorSize();
+            if (index < 0 || index >= size)
+                return node;
+            return intermediate.foldDereference(constLeft, static_cast<int>(index), binary->getLoc());
+        }
+        TIntermTyped* result = constLeft->fold(binary->getOp(), constRight);
+        return result != nullptr ? result : node;
+    }
+
+    if (TIntermUnary* unary = node->getAsUnaryNode()) {
+        bool operandFolded = false;
+        TIntermTyped* operand = foldConstantSequences(unary->getOperand(), operandFolded);
+        if (! operandFolded)
+            return node;
+        folded = true;
+        unary->setOperand(operand);
+        const TIntermConstantUnion* constOperand = operand->getAsConstantUnion();
+        if (constOperand == nullptr)
+            return node;
+        // the parser does not fold a conversion to an 8- or 16-bit type without that type's arithmetic extension
+        const TBasicType resultType = unary->getBasicType();
+        if (((resultType == EbtInt8 || resultType == EbtUint8) && ! intermediate.getArithemeticInt8Enabled()) ||
+            ((resultType == EbtInt16 || resultType == EbtUint16) && ! intermediate.getArithemeticInt16Enabled()) ||
+            (resultType == EbtFloat16 && ! intermediate.getArithemeticFloat16Enabled()))
+            return node;
+        TIntermTyped* result = constOperand->fold(unary->getOp(), unary->getType());
+        return result != nullptr ? result : node;
+    }
+
+    if (TIntermSelection* selection = node->getAsSelectionNode()) {
+        TIntermTyped* trueBlock =
+            selection->getTrueBlock() != nullptr ? selection->getTrueBlock()->getAsTyped() : nullptr;
+        TIntermTyped* falseBlock =
+            selection->getFalseBlock() != nullptr ? selection->getFalseBlock()->getAsTyped() : nullptr;
+        if (trueBlock == nullptr || falseBlock == nullptr || selection->getBasicType() == EbtVoid)
+            return node;
+        bool operandFolded = false;
+        TIntermTyped* condition = foldConstantSequences(selection->getCondition(), operandFolded);
+        trueBlock = foldConstantSequences(trueBlock, operandFolded);
+        falseBlock = foldConstantSequences(falseBlock, operandFolded);
+        if (! operandFolded)
+            return node;
+        folded = true;
+        selection->setCondition(condition);
+        selection->setTrueBlock(trueBlock);
+        selection->setFalseBlock(falseBlock);
+        const TIntermConstantUnion* constCondition = condition->getAsConstantUnion();
+        if (constCondition == nullptr || ! condition->getType().isScalarOrVec1() ||
+            trueBlock->getAsConstantUnion() == nullptr || falseBlock->getAsConstantUnion() == nullptr)
+            return node;
+        return constCondition->getConstArray()[0].getBConst() ? trueBlock : falseBlock;
+    }
+
+    return node;
+}
+
+//
 // Handle all types of initializers from the grammar.
 //
 // Returning nullptr just means there is no code to execute to handle the
@@ -10037,6 +10184,17 @@ TIntermNode* TParseContext::executeInitializer(const TSourceLoc& loc, TIntermTyp
                     initializer->getType().getArraySizes()->getDimSize(d));
             }
         }
+    }
+
+    // [appgl-local] Below GLSL 4.20 a sequence of constant expressions is itself a constant expression (see
+    // foldConstantSequences): under the relaxed Vulkan rules a desktop const declaration's initializer that is not
+    // constant has its sequences of constants folded before the checks below judge it.
+    if (qualifier == EvqConst && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+        version < 420 && ! initializer->getType().getQualifier().isConstant()) {
+        bool sequenceFolded = false;
+        TIntermTyped* rebuilt = foldConstantSequences(initializer, sequenceFolded);
+        if (sequenceFolded)
+            initializer = rebuilt;
     }
 
     // Uniforms require a compile-time constant initializer
