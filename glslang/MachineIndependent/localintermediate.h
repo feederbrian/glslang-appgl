@@ -1040,6 +1040,8 @@ public:
     // effective origin flags, which a Vulkan client seeds upper-left.
     void setFragCoordRedeclQualifiers(bool upperLeft, bool pixelCenter)
         { fragCoordRedeclOriginUpperLeft = upperLeft; fragCoordRedeclPixelCenterInteger = pixelCenter; }
+    bool getFragCoordRedeclOriginUpperLeft() const { return fragCoordRedeclOriginUpperLeft; }
+    bool getFragCoordRedeclPixelCenterInteger() const { return fragCoordRedeclPixelCenterInteger; }
     void addBlendEquation(TBlendEquationShift b) { blendEquations |= (1 << b); }
     unsigned int getBlendEquations() const { return blendEquations; }
     bool setXfbBufferStride(int buffer, unsigned stride)
