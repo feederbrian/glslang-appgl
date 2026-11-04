@@ -12429,6 +12429,30 @@ TIntermNode* TParseContext::addSwitch(const TSourceLoc& loc, TIntermTyped* expre
 }
 
 //
+// [appgl-local] The body of a do-while loop introduces a new scope lasting only between the do and the while, not
+// including the while test expression, whether the body is simple or compound (GLSL 4.60 section 4.2). The scope
+// opened at the do ends here, when the statement that is the body is complete: the scanner resolves each identifier
+// of the test against the symbol table as it reads it, so a name the body declares must be gone by then. A
+// statement is the body when it completes at the nesting level its do-while opened; every statement nested inside
+// the body completes at a deeper level.
+//
+void TParseContext::statementComplete()
+{
+    if (! doWhileBodyLevel.empty() && doWhileBodyLevel.back() == statementNestingLevel) {
+        symbolTable.pop(&defaultPrecision[0]);
+        doWhileBodyLevel.back() = -1;
+    }
+}
+
+// [appgl-local] The end of a do-while loop: its body scope ended with the body statement.
+void TParseContext::doWhileLoopComplete()
+{
+    if (doWhileBodyLevel.back() != -1)
+        symbolTable.pop(&defaultPrecision[0]);
+    doWhileBodyLevel.pop_back();
+}
+
+//
 // When a struct used in block, and has it's own layout packing, layout matrix,
 // record the origin structure of a struct to map, and Record the structure copy to the copy table,
 //
