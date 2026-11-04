@@ -1540,8 +1540,25 @@ TIntermTyped* TParseContext::handleFunctionCall(const TSourceLoc& loc, TFunction
                         // Don't check 'restrict', it is different than the rest:
                         // "...but only restrict can be taken away from a calling argument, by a formal parameter that
                         // lacks the restrict qualifier..."
+                        // [appgl-local] That sentence came with GLSL 4.50 and GLSL ES 3.10. In
+                        // GL_ARB_shader_image_load_store and GLSL 4.20 to 4.40 restrict is one of the qualifiers whose
+                        // images "may not be passed to functions whose formal parameters lack such qualifiers". Under
+                        // the relaxed rules (OpenGL GLSL) a desktop source below version 450 keeps that rule for a
+                        // call of its own function; a built-in's code follows the argument's own qualification.
+                        if (! builtIn && argQualifier.restrict && ! formalQualifier.restrict &&
+                            spvVersion.vulkan != 0 && spvVersion.vulkanRelaxed && ! isEsProfile() && version < 450)
+                            error(arguments->getLoc(), message, "restrict", "");
                     }
-                    if (!builtIn && argQualifier.getFormat() != formalQualifier.getFormat()) {
+                    // [appgl-local] Under the relaxed rules (OpenGL GLSL) a formal parameter that has no format
+                    // takes an image argument of any format. A formal parameter cannot carry a layout qualifier,
+                    // and "layout qualification is not included in parameter matching" (GLSL 4.60 and GLSL ES 3.20
+                    // section 4.10; GL_ARB_shader_image_load_store says the same). The call passes the argument's
+                    // variable, whose SPIR-V image type keeps its format, as a writeonly parameter already did.
+                    // The comparison below stays for the other clients.
+                    const bool formatlessFormalTakesAnyFormat = spvVersion.vulkan != 0 && spvVersion.vulkanRelaxed &&
+                                                                formalQualifier.getFormat() == ElfNone;
+                    if (!builtIn && !formatlessFormalTakesAnyFormat &&
+                        argQualifier.getFormat() != formalQualifier.getFormat()) {
                         // we have mismatched formats, which should only be allowed if writeonly
                         // and at least one format is unknown
                         if (!formalQualifier.isWriteOnly() || (formalQualifier.getFormat() != ElfNone &&
