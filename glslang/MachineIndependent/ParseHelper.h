@@ -450,6 +450,9 @@ public:
     // A pipeline input or output with a location must fit below the stage's location limit. A block
     // member counts its own arrays; the per-vertex array of a whole object takes no locations.
     void pipeLocationLimitCheck(const TSourceLoc&, const TType&, bool blockMember);
+    // An error that GL reports when the program links: counted like any other, but the parse goes on.
+    void C_DECL linkTimeError(const TSourceLoc&, const char* szReason, const char* szToken,
+                              const char* szExtraInfoFormat, ...);
     void layoutMemberLocationArrayCheck(const TSourceLoc&, bool memberWithLocation, TArraySizes* arraySizes);
     void layoutTypeCheck(const TSourceLoc&, const TType&);
     void layoutQualifierCheck(const TSourceLoc&, const TQualifier&);
