@@ -4455,7 +4455,10 @@ external_declaration
     }
     | SEMICOLON {
         parseContext.requireProfile($1.loc, ~EEsProfile, "extraneous semicolon");
-        parseContext.profileRequires($1.loc, ~EEsProfile, 460, nullptr, "extraneous semicolon");
+        // [appgl-local] GLSL 4.60 allows an extra semicolon at global scope, a correction of the grammar ("Allow
+        // extra semi-colons at global scope"); under the relaxed Vulkan rules a desktop source of any version has it.
+        if (! (parseContext.spvVersion.vulkan > 0 && parseContext.spvVersion.vulkanRelaxed))
+            parseContext.profileRequires($1.loc, ~EEsProfile, 460, nullptr, "extraneous semicolon");
         $$ = nullptr;
     }
     ;
