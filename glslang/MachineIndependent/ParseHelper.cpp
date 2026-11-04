@@ -8044,9 +8044,25 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
             // we do not need to add it here
             profileRequires(loc, ~EEsProfile, 330, 2, exts, "location");
         }
-        if ((unsigned int)value >= TQualifier::layoutLocationEnd)
-            error(loc, "location is too large", id.c_str(), "");
-        else
+        if ((unsigned int)value >= TQualifier::layoutLocationEnd) {
+            // [appgl-local] GL makes a location past the limit a link error: a vertex input past the vertex
+            // attributes, a fragment output past the draw buffers and any other input or output past its
+            // stage's limit fail the link (GLSL 4.60 sections 4.4.1 and 4.4.2, ARB_explicit_attrib_location
+            // issue 1), as does a subroutine uniform location past its maximum, and a default-block uniform
+            // location must be below the uniform location limit when the program links (GL 4.6 sections 7.10
+            // and 7.6). None of those limits is above 4095 in the implementation this front end serves, so a
+            // value the qualifier cannot hold is past all of them. Under the relaxed Vulkan rules of a desktop
+            // OpenGL source it is reported as a link-time location error that does not end the parse, and
+            // location 0 stands in for it, so that the rules on where a location may appear still apply and
+            // the errors that follow are reported. A declaration of the same kind at location 0 meets the
+            // stand-in and reports an overlap, another link-time error.
+            if (spvVersion.vulkanRelaxed && ! isEsProfile()) {
+                linkTimeError(loc, "exceeds the stage's location limit", "location",
+                              "(location %u is past every limit)", (unsigned int)value);
+                publicType.qualifier.layoutLocation = 0;
+            } else
+                error(loc, "location is too large", id.c_str(), "");
+        } else
             publicType.qualifier.layoutLocation = value;
         if (nonLiteral)
             error(loc, "needs a literal integer", "location", "");
@@ -8548,6 +8564,23 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
         if (src.hasMemberOffset())
             dst.layoutMemberOffset = src.layoutMemberOffset;
     }
+}
+
+// [appgl-local] An error that GL reports when the program links rather than when the shader compiles. It is
+// counted like any other error, so the shader does not compile on its own, but unlike error() it does not end
+// the parse: every other error of the source is still reported beside it, and a GL implementation can tell a
+// shader whose only errors are link-time ones from a shader with a compile-time error.
+void C_DECL TParseContext::linkTimeError(const TSourceLoc& loc, const char* szReason, const char* szToken,
+                                         const char* szExtraInfoFormat, ...)
+{
+    if (messages & EShMsgOnlyPreprocessor)
+        return;
+    if (messages & EShMsgEnhanced && numErrors > 0)
+        return;
+    va_list args;
+    va_start(args, szExtraInfoFormat);
+    outputMessage(loc, szReason, szToken, szExtraInfoFormat, EPrefixError, args);
+    va_end(args);
 }
 
 // [appgl-local] The number of input locations and of output locations of a stage is limited
