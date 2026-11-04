@@ -6114,8 +6114,19 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
                 error(loc, "can only change layout qualification of", "redeclaration", symbol->getName().c_str());
             if (qualifier.storage != EvqVaryingIn)
                 error(loc, "cannot change input storage qualification of", "redeclaration", symbol->getName().c_str());
-            if (! builtIn && (publicType.pixelCenterInteger != intermediate.getPixelCenterInteger() ||
-                              publicType.originUpperLeft != intermediate.getOriginUpperLeft()))
+            // [appgl-local] "All redeclarations of gl_FragCoord in all fragment shaders in a single program must have
+            // the same set of qualifiers." A later redeclaration in this unit is compared with what the earlier one
+            // wrote. Under the relaxed Vulkan rules the effective origin is upper-left in every unit before any
+            // redeclaration, so it is not what an earlier redeclaration wrote: the written qualifiers, recorded for
+            // the stage link, are compared there. The strict Vulkan rules keep the comparison with the effective
+            // flags; for the OpenGL client the two are the same.
+            const bool comparedAsWritten = spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed;
+            const bool earlierPixelCenterInteger = comparedAsWritten ? intermediate.getFragCoordRedeclPixelCenterInteger()
+                                                                     : intermediate.getPixelCenterInteger();
+            const bool earlierOriginUpperLeft = comparedAsWritten ? intermediate.getFragCoordRedeclOriginUpperLeft()
+                                                                  : intermediate.getOriginUpperLeft();
+            if (! builtIn && (publicType.pixelCenterInteger != earlierPixelCenterInteger ||
+                              publicType.originUpperLeft != earlierOriginUpperLeft))
                 error(loc, "cannot redeclare with different qualification:", "redeclaration", symbol->getName().c_str());
 
 
