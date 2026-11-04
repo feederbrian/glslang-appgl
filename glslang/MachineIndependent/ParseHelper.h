@@ -194,6 +194,9 @@ public:
     TList<TIntermSequence*> switchSequenceStack;
     // the statementNestingLevel the current switch statement is at, which must match the level of its case statements
     TList<int> switchLevel;
+    // [appgl-local] the statementNestingLevel of the body of each do-while loop being parsed; -1 once the body
+    // statement is complete and its scope has ended (before the while test expression)
+    TList<int> doWhileBodyLevel;
     struct TPragma contextPragma;
     int beginInvocationInterlockCount;
     int endInvocationInterlockCount;
@@ -494,6 +497,8 @@ public:
     void updateBindlessQualifier(TType& memberType);
     void wrapupSwitchSubsequence(TIntermAggregate* statements, TIntermNode* branchNode);
     TIntermNode* addSwitch(const TSourceLoc&, TIntermTyped* expression, TIntermAggregate* body);
+    void statementComplete();
+    void doWhileLoopComplete();
     const TTypeList* recordStructCopy(TStructRecord&, const TType*, const TType*);
     TLayoutFormat mapLegacyLayoutFormat(TLayoutFormat legacyLayoutFormat, TBasicType imageType);
 

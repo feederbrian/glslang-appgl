@@ -4078,8 +4078,8 @@ declaration_statement
     ;
 
 statement
-    : compound_statement  { $$ = $1; }
-    | simple_statement    { $$ = $1; }
+    : compound_statement  { $$ = $1; parseContext.statementComplete(); }
+    | simple_statement    { $$ = $1; parseContext.statementComplete(); }
     ;
 
 // Grammar Note:  labeled statements for switch statements only; 'goto' is not supported.
@@ -4324,7 +4324,7 @@ iteration_statement_nonattributed
     | DO {
         parseContext.symbolTable.push();
         ++parseContext.loopNestingLevel;
-        ++parseContext.statementNestingLevel;
+        parseContext.doWhileBodyLevel.push_back(++parseContext.statementNestingLevel);
         ++parseContext.controlFlowNestingLevel;
     }
       statement WHILE LEFT_PAREN expression RIGHT_PAREN SEMICOLON {
@@ -4338,7 +4338,7 @@ iteration_statement_nonattributed
             $$ = parseContext.intermediate.makeAggregate($$, $4.loc);
             $$->getAsAggregate()->setOperator(EOpScope);
         }
-        parseContext.symbolTable.pop(&parseContext.defaultPrecision[0]);
+        parseContext.doWhileLoopComplete();
         --parseContext.loopNestingLevel;
         --parseContext.statementNestingLevel;
         --parseContext.controlFlowNestingLevel;

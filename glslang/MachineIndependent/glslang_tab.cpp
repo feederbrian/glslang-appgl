@@ -12466,13 +12466,13 @@ yyreduce:
 
   case 619: /* statement: compound_statement  */
 #line 4081 "MachineIndependent/glslang.y"
-                          { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
+                          { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); parseContext.statementComplete(); }
 #line 12471 "MachineIndependent/glslang_tab.cpp"
     break;
 
   case 620: /* statement: simple_statement  */
 #line 4082 "MachineIndependent/glslang.y"
-                          { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
+                          { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); parseContext.statementComplete(); }
 #line 12477 "MachineIndependent/glslang_tab.cpp"
     break;
 
@@ -12888,7 +12888,7 @@ yyreduce:
          {
         parseContext.symbolTable.push();
         ++parseContext.loopNestingLevel;
-        ++parseContext.statementNestingLevel;
+        parseContext.doWhileBodyLevel.push_back(++parseContext.statementNestingLevel);
         ++parseContext.controlFlowNestingLevel;
     }
 #line 12895 "MachineIndependent/glslang_tab.cpp"
@@ -12907,7 +12907,7 @@ yyreduce:
             (yyval.interm.intermNode) = parseContext.intermediate.makeAggregate((yyval.interm.intermNode), (yyvsp[-4].lex).loc);
             (yyval.interm.intermNode)->getAsAggregate()->setOperator(EOpScope);
         }
-        parseContext.symbolTable.pop(&parseContext.defaultPrecision[0]);
+        parseContext.doWhileLoopComplete();
         --parseContext.loopNestingLevel;
         --parseContext.statementNestingLevel;
         --parseContext.controlFlowNestingLevel;
