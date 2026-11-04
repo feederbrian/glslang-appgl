@@ -279,6 +279,38 @@ TIntermUnary* TIntermediate::addUnaryNode(TOperator op, TIntermTyped* child, con
 }
 
 //
+// Under the relaxed rules that compile desktop OpenGL GLSL to SPIR-V, an output interface
+// block instance, or an element of an array of them, may be assigned as a whole from an
+// instance of the same block: the same block name and the same members, by name and type,
+// in the same order. Each member's value is copied, so `outBlock = inBlock[i];` assigns
+// every member. The built-in gl_ blocks are left out: the input and output
+// declarations of gl_PerVertex may hold different members. Every other client keeps the
+// rule that a block is not assigned as a whole.
+//
+static bool isRelaxedWholeBlockCopy(const SpvVersion& spv, TOperator op, const TType& left, const TType& right)
+{
+    if (! (spv.vulkan > 0 && spv.vulkanRelaxed) || op != EOpAssign)
+        return false;
+    if (left.getBasicType() != EbtBlock || right.getBasicType() != EbtBlock)
+        return false;
+    if (left.getQualifier().storage != EvqVaryingOut)
+        return false;
+    if (left.getTypeName() != right.getTypeName() || left.getTypeName().compare(0, 3, "gl_") == 0)
+        return false;
+    const TTypeList& leftMembers = *left.getStruct();
+    const TTypeList& rightMembers = *right.getStruct();
+    if (leftMembers.size() != rightMembers.size())
+        return false;
+    for (size_t m = 0; m < leftMembers.size(); ++m) {
+        if (leftMembers[m].type->hiddenMember() || rightMembers[m].type->hiddenMember())
+            return false;
+        if (leftMembers[m].type->getFieldName() != rightMembers[m].type->getFieldName())
+            return false;
+    }
+    return left == right;
+}
+
+//
 // Connect two nodes through an assignment.
 //
 // Returns the added node.
@@ -289,8 +321,9 @@ TIntermUnary* TIntermediate::addUnaryNode(TOperator op, TIntermTyped* child, con
 TIntermTyped* TIntermediate::addAssign(TOperator op, TIntermTyped* left, TIntermTyped* right,
     const TSourceLoc& loc)
 {
-    // No block assignment
-    if (left->getType().getBasicType() == EbtBlock || right->getType().getBasicType() == EbtBlock)
+    // No block assignment, except the whole-block copy of the relaxed rules
+    if ((left->getType().getBasicType() == EbtBlock || right->getType().getBasicType() == EbtBlock) &&
+        ! isRelaxedWholeBlockCopy(spvVersion, op, left->getType(), right->getType()))
         return nullptr;
 
     // Convert "reference += int" to "reference = reference + int". We need this because the
