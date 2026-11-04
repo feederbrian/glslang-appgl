@@ -12452,7 +12452,10 @@ yyreduce:
 #line 4319 "MachineIndependent/glslang.y"
                 {
         parseContext.requireProfile((yyvsp[0].lex).loc, ~EEsProfile, "extraneous semicolon");
-        parseContext.profileRequires((yyvsp[0].lex).loc, ~EEsProfile, 460, nullptr, "extraneous semicolon");
+        // [appgl-local] GLSL 4.60 allows an extra semicolon at global scope, a correction of the grammar ("Allow
+        // extra semi-colons at global scope"); under the relaxed Vulkan rules a desktop source of any version has it.
+        if (! (parseContext.spvVersion.vulkan > 0 && parseContext.spvVersion.vulkanRelaxed))
+            parseContext.profileRequires((yyvsp[0].lex).loc, ~EEsProfile, 460, nullptr, "extraneous semicolon");
         (yyval.interm.intermNode) = nullptr;
     }
 #line 12457 "MachineIndependent/glslang_tab.cpp"
