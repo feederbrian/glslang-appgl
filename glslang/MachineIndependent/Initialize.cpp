@@ -489,6 +489,32 @@ bool ValidVersion(const BuiltInFunction& function, int version, EProfile profile
     return false;
 }
 
+// [appgl-local] GL_ARB_shader_storage_buffer_object adds the atomic memory functions on int and uint (atomicAdd,
+// atomicMin, atomicMax, atomicAnd, atomicOr, atomicXor, atomicExchange, atomicCompSwap) to a desktop shader that
+// enables it, "an element of an array or a single component of a vector" of a buffer or shared variable as the mem
+// argument included. The table declares them for desktop shaders from GLSL 4.00. Under the relaxed Vulkan rules (OpenGL
+// shaders) a desktop shader below 4.00 has them too, with the same prototypes; below 4.30 a call still requires the
+// extension (identifyBuiltIns), and the mem argument check is the same.
+bool RelaxedDesktopAtomicMemoryFunction(const BuiltInFunction& function, int version, EProfile profile,
+                                        const SpvVersion& spvVersion)
+{
+    if (profile == EEsProfile || version >= 400 || ! (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed))
+        return false;
+    switch (function.op) {
+    case EOpAtomicAdd:
+    case EOpAtomicMin:
+    case EOpAtomicMax:
+    case EOpAtomicAnd:
+    case EOpAtomicOr:
+    case EOpAtomicXor:
+    case EOpAtomicExchange:
+    case EOpAtomicCompSwap:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Relate a single table of built-ins to their AST operator.
 // This can get called redundantly (especially for the common built-ins, when
 // called once per stage). This is a performance issue only, not a correctness
@@ -509,7 +535,8 @@ void TBuiltIns::addTabledBuiltins(int version, EProfile profile, const SpvVersio
 {
     const auto forEachFunction = [&](TString& decls, const span<const BuiltInFunction>& functions) {
         for (const auto& fn : functions) {
-            if (ValidVersion(fn, version, profile, spvVersion)) {
+            if (ValidVersion(fn, version, profile, spvVersion) ||
+                RelaxedDesktopAtomicMemoryFunction(fn, version, profile, spvVersion)) {
                 AddTabledBuiltin(decls, fn);
                 if (profile != EEsProfile) {
                     AddLongVectorBuiltin(decls, fn);
