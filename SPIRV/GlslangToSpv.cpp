@@ -3782,7 +3782,9 @@ bool TGlslangToSpvTraverser::visitAggregate(glslang::TVisit visit, glslang::TInt
         if (result) {
             builder.clearAccessChain();
             builder.setAccessChainRValue(result);
-        } else
+        } else if (node->isUserDefined() && node->getBasicType() == glslang::EbtVoid)
+            builder.clearAccessChain();   // [appgl-local] an unreachable void call to a function without a body
+        else
             logger->missingFunctionality("missing user function; linker needs to catch that");
 
         return false;
@@ -8885,8 +8887,14 @@ spv::Id TGlslangToSpvTraverser::handleUserFunctionCall(const glslang::TIntermAgg
 {
     // Grab the function's pointer from the previously created function
     spv::Function* function = functionMap[node->getName().c_str()];
-    if (! function)
+    if (! function) {
+        // [appgl-local] The linker lets a call to a function without a body through only from code a constant
+        // condition makes unreachable: the call is never executed. A call with a result gives an undefined value
+        // of its type, so the expression around it stays well formed; a void call emits nothing.
+        if (node->getBasicType() != glslang::EbtVoid)
+            return builder.createUndefined(convertGlslangToSpvType(node->getType()));
         return 0;
+    }
 
     const glslang::TIntermSequence& glslangArgs = node->getSequence();
     const glslang::TQualifierList& qualifiers = node->getQualifierList();
