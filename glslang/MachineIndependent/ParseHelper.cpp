@@ -9431,6 +9431,20 @@ void TParseContext::checkNoShaderLayouts(const TSourceLoc& loc, const TShaderQua
         error(loc, message, "shading_rate_zQCOM", "");
 }
 
+// [appgl-local] One declaration names one primitive type. Geometry shader inputs: "The identifiers points, lines,
+// lines_adjacency, triangles, and triangles_adjacency are used to specify the type of input primitive accepted by
+// the geometry shader, and only one of these is accepted" (GLSL section 4.4.1.2; GLSL 1.50 section 4.3.8.1: "Only
+// one argument is accepted"); the output primitive types say the same (section 4.4.2.2), and the tessellation
+// primitive mode may be repeated only with the same identifier (section 4.4.1.1). The identifiers of a declaration
+// are merged into one set of shader qualifiers, where a later primitive type replaced an earlier one silently.
+void TParseContext::primitiveLayoutConflictCheck(const TSourceLoc& loc, const TShaderQualifiers& earlier,
+                                                 const TShaderQualifiers& later)
+{
+    if (earlier.geometry != ElgNone && later.geometry != ElgNone && earlier.geometry != later.geometry)
+        error(loc, "conflicting primitive types in one declaration:", TQualifier::getGeometryString(later.geometry),
+              "%s", TQualifier::getGeometryString(earlier.geometry));
+}
+
 // Correct and/or advance an object's offset layout qualifier.
 void TParseContext::fixOffset(const TSourceLoc& loc, TSymbol& symbol)
 {

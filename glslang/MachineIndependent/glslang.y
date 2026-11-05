@@ -1388,6 +1388,7 @@ layout_qualifier_id_list
     }
     | layout_qualifier_id_list COMMA layout_qualifier_id {
         $$ = $1;
+        parseContext.primitiveLayoutConflictCheck($3.loc, $$.shaderQualifiers, $3.shaderQualifiers);
         parseContext.checkRepeatedLocalSize($3.loc, $$.shaderQualifiers, $3.shaderQualifiers);
         $$.shaderQualifiers.merge($3.shaderQualifiers);
         parseContext.mergeObjectLayoutQualifiers($$.qualifier, $3.qualifier, false);
@@ -1427,6 +1428,7 @@ type_qualifier
         if ($$.basicType == EbtVoid)
             $$.basicType = $2.basicType;
 
+        parseContext.primitiveLayoutConflictCheck($2.loc, $$.shaderQualifiers, $2.shaderQualifiers);
         $$.shaderQualifiers.merge($2.shaderQualifiers);
         parseContext.mergeQualifiers($$.loc, $$.qualifier, $2.qualifier, false);
     }

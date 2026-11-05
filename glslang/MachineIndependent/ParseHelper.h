@@ -466,6 +466,8 @@ public:
     void layoutTypeCheck(const TSourceLoc&, const TType&);
     void layoutQualifierCheck(const TSourceLoc&, const TQualifier&);
     void checkNoShaderLayouts(const TSourceLoc&, const TShaderQualifiers&);
+    void primitiveLayoutConflictCheck(const TSourceLoc&, const TShaderQualifiers& earlier,
+                                      const TShaderQualifiers& later);
     void fixOffset(const TSourceLoc&, TSymbol&);
 
     const TFunction* findFunction(const TSourceLoc& loc, const TFunction& call, bool& builtIn);
