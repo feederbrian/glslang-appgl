@@ -372,6 +372,12 @@ public:
     void checkPrecisionQualifier(const TSourceLoc&, TPrecisionQualifier);
     void memorySemanticsCheck(const TSourceLoc&, const TFunction&, const TIntermOperator& callNode);
 
+    // [appgl-local] an atomic counter under the relaxed rules is a member of an atomic counter buffer block; these
+    // keep the rules of its type (see vkRelaxedAtomicCounterReference)
+    bool vkRelaxedAtomicCounterReference(const TIntermTyped*, TString* name = nullptr) const;
+    bool vkRelaxedAtomicCounterOperandError(const TSourceLoc&, const char* op, const TIntermTyped*);
+    TSet<const TIntermTyped*> vkRelaxedAtomicCounterValues;  // what atomicCounter() returned: values, not counters
+    bool vkRelaxedAtomicCounterCall = false;                 // inside the atomic call a counter function becomes
     TIntermTyped* vkRelaxedRemapFunctionCall(const TSourceLoc&, TFunction*, TIntermNode*);
     // returns true if the variable was remapped to something else
     bool vkRelaxedRemapUniformVariable(const TSourceLoc&, TString&, const TPublicType&, TArraySizes*, TIntermTyped*, TType&);
