@@ -6619,6 +6619,19 @@ void TParseContext::paramCheckFix(const TSourceLoc& loc, const TQualifier& quali
     paramCheckFixStorage(loc, qualifier.storage, type);
 }
 
+// [appgl-local] "Layout qualifiers cannot be used on formal function parameters" (GLSL section 4.10; before 4.20 the
+// grammar gives a parameter no layout qualifier at all). paramCheckFix refuses the layout qualifiers a declaration
+// keeps in its type; origin_upper_left, pixel_center_integer, the depth and stencil layouts and override_coverage
+// are kept with the shader qualifiers instead, where a variable's redeclaration checks them and a parameter
+// dropped them without a diagnostic.
+void TParseContext::paramLayoutCheck(const TSourceLoc& loc, const TShaderQualifiers& shaderQualifiers)
+{
+    if (shaderQualifiers.originUpperLeft || shaderQualifiers.pixelCenterInteger ||
+        shaderQualifiers.getDepth() != EldNone || shaderQualifiers.getStencil() != ElsNone ||
+        shaderQualifiers.layoutOverrideCoverage)
+        error(loc, "cannot use layout qualifiers on a function parameter", "", "");
+}
+
 void TParseContext::nestedBlockCheck(const TSourceLoc& loc, const bool allowedInnerStruct)
 {
     if ((!allowedInnerStruct && structNestingLevel > 0) ||

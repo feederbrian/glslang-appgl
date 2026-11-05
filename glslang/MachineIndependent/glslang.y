@@ -1123,6 +1123,7 @@ parameter_declaration
         parseContext.precisionQualifierCheck($$.loc, $$.param.type->getBasicType(), $$.param.type->getQualifier(), $$.param.type->hasTypeParameter());
 
         parseContext.checkNoShaderLayouts($1.loc, $1.shaderQualifiers);
+        parseContext.paramLayoutCheck($1.loc, $1.shaderQualifiers);
         parseContext.parameterTypeCheck($2.loc, $1.qualifier.storage, *$$.param.type);
         parseContext.paramCheckFix($1.loc, $1.qualifier, *$$.param.type);
 
@@ -1144,6 +1145,7 @@ parameter_declaration
         parseContext.precisionQualifierCheck($1.loc, $$.param.type->getBasicType(), $$.param.type->getQualifier(), $$.param.type->hasTypeParameter());
 
         parseContext.checkNoShaderLayouts($1.loc, $1.shaderQualifiers);
+        parseContext.paramLayoutCheck($1.loc, $1.shaderQualifiers);
         parseContext.parameterTypeCheck($2.loc, $1.qualifier.storage, *$$.param.type);
         parseContext.paramCheckFix($1.loc, $1.qualifier, *$$.param.type);
     }
