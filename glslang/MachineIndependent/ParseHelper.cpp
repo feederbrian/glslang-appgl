@@ -13087,7 +13087,9 @@ void TParseContext::fixBlockUniformLayoutPacking(TQualifier& qualifier, TTypeLis
 // For an identifier that is already declared, add more qualification to it.
 void TParseContext::addQualifierToExisting(const TSourceLoc& loc, TQualifier qualifier, const TString& identifier)
 {
-    TSymbol* symbol = symbolTable.find(identifier);
+    bool builtInSymbol = false;
+    bool inCurrentScope = false;
+    TSymbol* symbol = symbolTable.find(identifier, &builtInSymbol, &inCurrentScope);
 
     // A forward declaration of a block reference looks to the grammar like adding
     // a qualifier to an existing symbol. Detect this and create the block reference
@@ -13149,6 +13151,14 @@ void TParseContext::addQualifierToExisting(const TSourceLoc& loc, TQualifier qua
         symbol->getWritableType().getQualifier().invariant = true;
         invariantCheck(loc, symbol->getType().getQualifier());
     } else if (qualifier.isNoContraction()) {
+        // [appgl-local] The precise qualifier "may be used to qualify a built-in or previously declared user-defined
+        // variable as being precise". Inside a function, which function's computations a redeclaration of a variable
+        // of an enclosing scope (a global, a built-in, a local of an enclosing block) would make precise is not
+        // defined. Under the relaxed Vulkan rules a redeclaration inside a function names a variable of its own scope
+        // (a local or a parameter); at global scope every variable is in the current scope.
+        if (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! inCurrentScope)
+            error(loc, "a variable of an enclosing scope cannot be redeclared precise inside a function", "precise",
+                  "%s", identifier.c_str());
         if (intermediate.inIoAccessed(identifier))
             error(loc, "cannot change qualification after use", "precise", "");
         symbol->getWritableType().getQualifier().setNoContraction();
