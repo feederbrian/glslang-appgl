@@ -10489,6 +10489,25 @@ TIntermTyped* TParseContext::convertInitializerList(const TSourceLoc& loc, const
             initList->getSequence()[i] = convertInitializerList(loc, vectorType, initList->getSequence()[i]->getAsTyped());
             if (initList->getSequence()[i] == nullptr)
                 return nullptr;
+            // [appgl-local] The initializers of a matrix's list are vector initializers, one per column, and one
+            // that is not itself a list must have the column's type or a type that implicitly converts to it
+            // (GLSL 4.60 section 4.1.11 and GL_ARB_shading_language_420pack). No implicit conversion changes the
+            // number of components, so a vector of another size, a component type that does not convert, a
+            // scalar, a matrix, an array or a structure is refused here; the constructor built from the list
+            // below would take any of them component by component. A nested list was converted above to exactly
+            // the column's type. The cooperative and long vector types keep their own rules.
+            const TType& columnType = initList->getSequence()[i]->getAsTyped()->getType();
+            if (! columnType.isCoopMatOrVec() &&
+                (columnType.isArray() || ! columnType.isVector() ||
+                 columnType.getVectorSize() != vectorType.getVectorSize() ||
+                 (columnType.getBasicType() != vectorType.getBasicType() &&
+                  ! intermediate.canImplicitlyPromote(columnType.getBasicType(), vectorType.getBasicType())))) {
+                error(initList->getSequence()[i]->getLoc(), "matrix column initializer has the wrong type:",
+                      "initializer list", "%s, the column is %s",
+                      columnType.getCompleteString(intermediate.getEnhancedMsgs()).c_str(),
+                      vectorType.getCompleteString(intermediate.getEnhancedMsgs()).c_str());
+                return nullptr;
+            }
         }
     } else if (type.isVector()) {
         if (type.getVectorSize() != (int)initList->getSequence().size()) {
