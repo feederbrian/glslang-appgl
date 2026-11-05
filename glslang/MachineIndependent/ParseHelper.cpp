@@ -13863,9 +13863,21 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         qualifier.precision != EpqNone)
         error(loc, "cannot use auxiliary, memory, interpolation, or precision qualifier in a default qualifier declaration (declaration with no type)", "qualifier", "");
 
+    // [appgl-local] GLSL 4.60 section 4.4 does not list binding or offset as qualifier-only. Under the relaxed Vulkan
+    // rules a desktop source's default uniform declaration, `layout(binding = 2, offset = 4) uniform;`, is accepted
+    // with them, and neither establishes a default: no binding carries over, and the default offset of an atomic
+    // counter binding follows only declarations that contain the type atomic_uint (section 4.4.7). Both values are
+    // ignored, with a warning. Other clients, ES sources and the other storage qualifiers keep the errors below.
+    const bool relaxedUniformDefault = spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                                       qualifier.storage == EvqUniform;
+    if (relaxedUniformDefault && qualifier.hasBinding())
+        warn(loc, "ignored in a default uniform declaration (declaration with no type)", "binding", "");
+    if (relaxedUniformDefault && qualifier.hasOffset())
+        warn(loc, "ignored in a default uniform declaration (declaration with no type)", "offset", "");
+
     // "The offset qualifier can only be used on block members of blocks..."
     // "The align qualifier can only be used on blocks or block members..."
-    if (qualifier.hasOffset() ||
+    if ((qualifier.hasOffset() && ! relaxedUniformDefault) ||
         qualifier.hasAlign())
         error(loc, "cannot use offset or align qualifiers in a default qualifier declaration (declaration with no type)", "layout qualifier", "");
 
@@ -13907,7 +13919,7 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         return;
     }
 
-    if (qualifier.hasBinding())
+    if (qualifier.hasBinding() && ! relaxedUniformDefault)
         error(loc, "cannot declare a default, include a type or full declaration", "binding", "");
     if (qualifier.hasAnyLocation())
         error(loc, "cannot declare a default, use a full declaration", "location/component/index", "");
