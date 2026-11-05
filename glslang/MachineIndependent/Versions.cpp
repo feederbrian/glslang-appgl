@@ -995,6 +995,16 @@ bool TParseVersions::extensionTurnedOn(const char* const extension)
       }
       return false;
 }
+// [appgl-local] See if a directive set a name the runtime advertises, and the table does not register, to
+// enable, require, or warn.
+bool TParseVersions::appglDirectiveTurnedOn(const char* extension) const
+{
+    const auto iter = appglDirectiveBehavior.find(TString(extension));
+    if (iter == appglDirectiveBehavior.end())
+        return false;
+    return iter->second == EBhEnable || iter->second == EBhRequire || iter->second == EBhWarn;
+}
+
 // See if any of the extensions are set to enable, require, or warn.
 bool TParseVersions::extensionsTurnedOn(int numExtensions, const char* const extensions[])
 {
@@ -1142,6 +1152,8 @@ void TParseVersions::updateExtensionBehavior(const char* extension, TExtensionBe
         } else {
             for (auto iter = extensionBehavior.begin(); iter != extensionBehavior.end(); ++iter)
                 iter->second = behavior;
+            for (auto iter = appglDirectiveBehavior.begin(); iter != appglDirectiveBehavior.end(); ++iter)
+                iter->second = behavior;
         }
     } else {
         // [appgl-local] The GL implementation, not this table, decides whether an
@@ -1163,6 +1175,9 @@ void TParseVersions::updateExtensionBehavior(const char* extension, TExtensionBe
             }
         } else if (intermediate.isAppGLAdvertisedUnknownExtension(extension) &&
                    extensionBehavior.find(TString(extension)) == extensionBehavior.end()) {
+            // Keep what the directive asked for: a language change such an extension makes (a keyword) is keyed
+            // on it (appglDirectiveTurnedOn). Nothing else reads this record.
+            appglDirectiveBehavior[TString(extension)] = behavior;
             return;
         }
         // Do the update for this single extension

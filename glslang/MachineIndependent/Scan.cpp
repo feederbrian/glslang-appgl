@@ -1178,6 +1178,13 @@ int TScanContext::tokenizeIdentifier()
         return es30ReservedFromGLSL(400);
     }
     case SUBROUTINE:
+        // [appgl-local] GL_ARB_shader_subroutine adds subroutine to the keywords (its change to section 3.6) of a
+        // desktop shader below GLSL 4.00 that turns the extension on; GLSL 4.00 has the keyword itself. The runtime
+        // advertises the extension and the extension table does not register it, so the directive's behaviour is
+        // the one appglDirectiveTurnedOn reports.
+        if (! parseContext.isEsProfile() && parseContext.version < 400 &&
+            parseContext.appglDirectiveTurnedOn("GL_ARB_shader_subroutine"))
+            return keyword;
         return es30ReservedFromGLSL(400);
 
     case SHARED:
