@@ -11505,6 +11505,7 @@ yyreduce:
                                                                                                                    {
         TType* structure = new TType((yyvsp[-1].interm.typeList), *(yyvsp[-4].lex).string);
         parseContext.structArrayCheck((yyvsp[-4].lex).loc, *structure);
+        parseContext.structNameReservedCheck((yyvsp[-4].lex).loc, *(yyvsp[-4].lex).string);
 
         TVariable* userTypeDef = new TVariable((yyvsp[-4].lex).string, *structure, true);
         if (! parseContext.symbolTable.insert(*userTypeDef))

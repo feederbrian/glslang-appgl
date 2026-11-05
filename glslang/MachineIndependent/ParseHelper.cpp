@@ -5764,6 +5764,31 @@ void TParseContext::structArrayCheck(const TSourceLoc& /*loc*/, const TType& typ
     }
 }
 
+// [appgl-local] "Identifiers starting with "gl_" are reserved, and in general, may not be declared in a shader;
+// this results in a compile-time error" (GLSL section 3.7): a structure's name is declared like any other
+// identifier, and reservedErrorCheck, which refuses the other declarations, was not called for it. The built-in
+// symbol table declares structures of its own, and GL_EXT_spirv_intrinsics lifts the reservation, as for the
+// other names. Under the relaxed Vulkan rules the built-in uniform-state structures of the language (section 7.4,
+// and the compatibility profile's) are not predeclared, and a source that names one is given its declaration
+// ahead of the shader text: those eight names stay legal there.
+void TParseContext::structNameReservedCheck(const TSourceLoc& loc, const TString& name)
+{
+    if (symbolTable.atBuiltInLevel() || ! builtInName(name) || extensionTurnedOn(E_GL_EXT_spirv_intrinsics))
+        return;
+    if (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed) {
+        static const char* const uniformStateStructures[] = {
+            "gl_DepthRangeParameters", "gl_PointParameters", "gl_MaterialParameters",
+            "gl_LightSourceParameters", "gl_LightModelParameters", "gl_LightModelProducts",
+            "gl_LightProducts", "gl_FogParameters",
+        };
+        for (const char* uniformStateStructure : uniformStateStructures) {
+            if (name == uniformStateStructure)
+                return;
+        }
+    }
+    error(loc, "identifiers starting with \"gl_\" are reserved", name.c_str(), "");
+}
+
 void TParseContext::arraySizesCheck(const TSourceLoc& loc, const TQualifier& qualifier, TArraySizes* arraySizes,
     const TIntermTyped* initializer, bool lastMember)
 {
