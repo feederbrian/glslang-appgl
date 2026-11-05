@@ -10112,6 +10112,19 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
     }
 
     if (initializer) {
+        // [appgl-local] The value is not kept (below), but the declaration still meets the rules for an initializer,
+        // checked as the OpenGL client checks a uniform's (executeInitializer): an opaque type, an atomic counter among
+        // them, takes none (GLSL 4.60 section 4.3.5), and an initializer has the declared type or one that converts to
+        // it, with no implicit array or structure conversion (sections 4.1.10 and 4.1.11). The check runs on a copy of
+        // the declaration and before the sizing below, on the initializer as written: a list initializer is converted
+        // and folded once, here, and the sizing below reads the converted list's type.
+        if (type.containsOpaque())
+            error(loc, "opaque types cannot have initializers", identifier.c_str(), "");
+        else {
+            TType checkedType;
+            checkedType.deepCopy(type);
+            executeInitializer(loc, initializer, new TVariable(&identifier, checkedType));
+        }
         // [appgl-local] The default uniform block carries no initial values (the GL client applies them), so
         // the value is dropped here, but the array sizes it gives are part of the uniform's type. An array declared
         // without a size takes it from its initializer, in every dimension of an array of arrays, sized as
