@@ -899,9 +899,19 @@ int TParseContext::getIoArrayImplicitSize(const TQualifier &qualifier, TString *
 
 void TParseContext::checkIoArrayConsistency(const TSourceLoc& loc, int requiredSize, const char* feature, TType& type, const TString& name)
 {
-    if (type.isUnsizedArray())
+    if (type.isUnsizedArray()) {
+        // [appgl-local] An unsized geometry shader input array may have been indexed with a constant before the
+        // input primitive layout sizes it; the size the layout gives must then be larger than every such index.
+        // GLSL 1.50 section 4.3.8.1 and GLSL 4.60 section 4.4.1: the input primitive layout sizes every unsized
+        // geometry shader input array, gl_in included. Section 4.1.9: indexing an array with a constant at or past
+        // its declared size is an error, and (GLSL 4.50, 4.60) so is redeclaring an unsized array with a size
+        // equal to or smaller than an index used earlier. The rule is the same for every client; the array still
+        // takes the size.
+        if (language == EShLangGeometry && type.getImplicitArraySize() > requiredSize)
+            error(loc, "an index used earlier is out of range for the array size the input primitive gives", feature,
+                  "%s[%d], size %d", name.c_str(), type.getImplicitArraySize() - 1, requiredSize);
         type.changeOuterArraySize(requiredSize);
-    else if (type.getOuterArraySize() != requiredSize) {
+    } else if (type.getOuterArraySize() != requiredSize) {
         if (language == EShLangGeometry)
             error(loc, "inconsistent input primitive for array size of", feature, name.c_str());
         else if (language == EShLangTessControl)
