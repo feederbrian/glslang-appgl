@@ -1691,6 +1691,7 @@ void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
 
     // recursion and missing body checking
     checkCallGraphCycles(infoSink);
+    resolveAtomicCounterParameters(infoSink);   // [appgl-local] before the bodies no code calls are pruned
     checkCallGraphBodies(infoSink, keepUncalled);
 
     // overlap/alias/missing I/O, etc.
@@ -1937,6 +1938,320 @@ void TIntermediate::checkCallGraphCycles(TInfoSink& infoSink)
         }  // end while, meaning nothing left to process in this subtree
 
     } while (newRoot);  // redundant loop check; should always exit via the 'break' above
+}
+
+namespace {
+
+// [appgl-local] Helpers of TIntermediate::resolveAtomicCounterParameters.
+
+// The symbol at the root of an access chain of subscripts and member selections.
+const TIntermSymbol* CounterChainRoot(const TIntermTyped* node)
+{
+    while (const TIntermBinary* binary = node->getAsBinaryNode()) {
+        if (binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexIndirect &&
+            binary->getOp() != EOpIndexDirectStruct)
+            return nullptr;
+        node = binary->getLeft();
+    }
+    return node->getAsSymbolNode();
+}
+
+// A member of a buffer block, or an element of one, selected with constant subscripts only: the argument a counter
+// declared as a uniform gives under the relaxed rules.
+bool IsConstantCounterChain(const TIntermTyped* node)
+{
+    if (node->getAsBinaryNode() == nullptr)
+        return false;
+    while (const TIntermBinary* binary = node->getAsBinaryNode()) {
+        if ((binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexDirectStruct) ||
+            binary->getRight()->getAsConstantUnion() == nullptr)
+            return false;
+        node = binary->getLeft();
+    }
+    const TIntermSymbol* root = node->getAsSymbolNode();
+    return root != nullptr && root->getBasicType() == EbtBlock && root->getQualifier().storage == EvqBuffer;
+}
+
+long long CounterChainConstant(const TIntermConstantUnion& constant)
+{
+    const TConstUnion& value = constant.getConstArray()[0];
+    switch (value.getType()) {
+    case EbtUint:   return value.getUConst();
+    case EbtInt64:  return value.getI64Const();
+    case EbtUint64: return static_cast<long long>(value.getU64Const());
+    default:        return value.getIConst();
+    }
+}
+
+bool SameCounterChain(const TIntermTyped* a, const TIntermTyped* b)
+{
+    const TIntermBinary* binaryA = a->getAsBinaryNode();
+    const TIntermBinary* binaryB = b->getAsBinaryNode();
+    if (binaryA != nullptr || binaryB != nullptr)
+        return binaryA != nullptr && binaryB != nullptr && binaryA->getOp() == binaryB->getOp() &&
+               SameCounterChain(binaryA->getLeft(), binaryB->getLeft()) &&
+               SameCounterChain(binaryA->getRight(), binaryB->getRight());
+    const TIntermConstantUnion* constantA = a->getAsConstantUnion();
+    const TIntermConstantUnion* constantB = b->getAsConstantUnion();
+    if (constantA != nullptr || constantB != nullptr)
+        return constantA != nullptr && constantB != nullptr && constantA->getConstArray().size() == 1 &&
+               constantB->getConstArray().size() == 1 &&
+               CounterChainConstant(*constantA) == CounterChainConstant(*constantB);
+    const TIntermSymbol* symbolA = a->getAsSymbolNode();
+    const TIntermSymbol* symbolB = b->getAsSymbolNode();
+    return symbolA != nullptr && symbolB != nullptr && symbolA->getId() == symbolB->getId();
+}
+
+// A copy of such an access chain, one per use.
+TIntermTyped* CopyCounterChain(const TIntermTyped* node)
+{
+    if (const TIntermSymbol* symbol = node->getAsSymbolNode()) {
+        TIntermSymbol* copy = new TIntermSymbol(symbol->getId(), symbol->getName(), symbol->getStage(),
+                                                symbol->getType(), &symbol->getMangledName());
+        copy->setLoc(symbol->getLoc());
+        return copy;
+    }
+    if (const TIntermConstantUnion* constant = node->getAsConstantUnion()) {
+        TIntermConstantUnion* copy = new TIntermConstantUnion(constant->getConstArray(), constant->getType());
+        copy->setLoc(constant->getLoc());
+        if (constant->isLiteral())
+            copy->setLiteral();
+        return copy;
+    }
+    const TIntermBinary* binary = node->getAsBinaryNode();
+    TIntermBinary* copy = new TIntermBinary(binary->getOp());
+    copy->setLeft(CopyCounterChain(binary->getLeft()));
+    copy->setRight(CopyCounterChain(binary->getRight()));
+    copy->setType(binary->getType());
+    copy->setLoc(binary->getLoc());
+    return copy;
+}
+
+// The calls made by the code the entry point and the global initializers reach, and the functions they reach.
+class TCounterCallSites : public TIntermTraverser {
+public:
+    explicit TCounterCallSites(const std::map<TString, TIntermAggregate*>& b) : TIntermTraverser(true, false, false), bodies(b) { }
+    void reach(const TString& name)
+    {
+        if (reached.insert(name).second) {
+            const auto body = bodies.find(name);
+            if (body != bodies.end())
+                pending.push_back(body->second);
+        }
+    }
+    void run()
+    {
+        while (! pending.empty()) {
+            TIntermAggregate* body = pending.back();
+            pending.pop_back();
+            body->traverse(this);
+        }
+    }
+    bool visitAggregate(TVisit, TIntermAggregate* node) override
+    {
+        if (node->getOp() == EOpFunctionCall) {
+            calls[node->getName()].push_back(node);
+            reach(node->getName());
+        }
+        return true;
+    }
+    const std::map<TString, TIntermAggregate*>& bodies;
+    std::map<TString, std::vector<TIntermAggregate*>> calls;
+    std::set<TString> reached;
+    std::vector<TIntermAggregate*> pending;
+};
+
+// In one function's body: a counter function's stand-in for a parameter (element 0 of a one-element buffer array
+// under the parameter's id) becomes the counter the calls pass, and the parameter itself, where it is passed on to
+// another function whole or as an element, becomes a copy of that counter.
+class TCounterParameterSubstitution : public TIntermTraverser {
+public:
+    explicit TCounterParameterSubstitution(const std::map<long long, const TIntermTyped*>& c) :
+        TIntermTraverser(false, false, true), counters(c) { }
+    const TIntermTyped* counterOf(const TIntermNode* node, TBasicType basicType) const
+    {
+        const TIntermSymbol* symbol = node != nullptr ? node->getAsSymbolNode() : nullptr;
+        if (symbol == nullptr || symbol->getBasicType() != basicType)
+            return nullptr;
+        const auto counter = counters.find(symbol->getId());
+        return counter == counters.end() ? nullptr : counter->second;
+    }
+    bool visitBinary(TVisit, TIntermBinary* node) override
+    {
+        if (node->getOp() != EOpIndexDirect && node->getOp() != EOpIndexIndirect)
+            return true;
+        if (const TIntermTyped* counter = counterOf(node->getLeft(), EbtUint)) {
+            const TIntermBinary* chain = counter->getAsBinaryNode();
+            node->setOp(chain->getOp());
+            node->setLeft(CopyCounterChain(chain->getLeft()));
+            node->setRight(CopyCounterChain(chain->getRight()));
+            node->setType(chain->getType());
+            return true;
+        }
+        if (const TIntermTyped* counter = counterOf(node->getLeft(), EbtAtomicUint))
+            node->setLeft(CopyCounterChain(counter));
+        if (node->getBasicType() == EbtAtomicUint && node->getLeft()->getBasicType() == EbtUint)
+            node->setType(TType(node->getLeft()->getType(), 0));
+        return true;
+    }
+    bool visitAggregate(TVisit, TIntermAggregate* node) override
+    {
+        if (node->getOp() != EOpFunctionCall)
+            return true;
+        for (TIntermNode*& argument : node->getSequence()) {
+            if (const TIntermTyped* counter = counterOf(argument, EbtAtomicUint))
+                argument = CopyCounterChain(counter);
+        }
+        return true;
+    }
+    const std::map<long long, const TIntermTyped*>& counters;
+};
+
+class TCounterParameterUses : public TIntermTraverser {
+public:
+    explicit TCounterParameterUses(const std::map<long long, const TIntermTyped*>& c) : counters(c) { }
+    void visitSymbol(TIntermSymbol* symbol) override
+    {
+        if (counters.find(symbol->getId()) != counters.end())
+            found = true;
+    }
+    const std::map<long long, const TIntermTyped*>& counters;
+    bool found = false;
+};
+
+} // end anonymous namespace
+
+//
+// [appgl-local] Under the relaxed rules (OpenGL GLSL compiled for Vulkan) every atomic counter is a member of a
+// buffer block, and a function parameter of type atomic_uint has no member of its own: it stands for the counter its
+// caller passes, as an opaque "in" parameter does (GLSL 4.60 section 4.1.7). The parser keeps such a parameter, calls
+// the counter functions on a stand-in for its counter (TParseContext::vkRelaxedCounterParameterView) and lets a call
+// pass a declared counter to it. Here each such parameter takes the counter its calls pass: the stand-ins and the
+// parameter's other uses in the function become that buffer member, so every atomic operation acts on the counter
+// itself and never on a copy, and the parameter and the matching argument of every call are removed. Every call
+// reached from the entry point or from a global initializer must pass the same counter with constant subscripts;
+// a parameter that receives different counters, or a counter selected by a computed subscript, would need a copy of
+// the function per counter and is reported. A function no reached code calls is left as it is.
+//
+void TIntermediate::resolveAtomicCounterParameters(TInfoSink& infoSink)
+{
+    if (spvVersion.vulkan == 0 || ! spvVersion.vulkanRelaxed || getTreeRoot() == nullptr || recursive)
+        return;
+    TIntermAggregate* root = getTreeRoot()->getAsAggregate();
+    if (root == nullptr)
+        return;
+
+    std::map<TString, TIntermAggregate*> bodies;
+    std::map<TString, std::vector<int>> counterPositions;
+    for (TIntermNode* global : root->getSequence()) {
+        TIntermAggregate* function = global != nullptr ? global->getAsAggregate() : nullptr;
+        if (function == nullptr || function->getOp() != EOpFunction || function->getSequence().empty())
+            continue;
+        bodies[function->getName()] = function;
+        TIntermAggregate* parameters = function->getSequence()[0]->getAsAggregate();
+        if (parameters == nullptr || parameters->getOp() != EOpParameters)
+            continue;
+        for (int p = 0; p < (int)parameters->getSequence().size(); ++p) {
+            const TIntermTyped* parameter = parameters->getSequence()[p]->getAsTyped();
+            if (parameter != nullptr && parameter->getBasicType() == EbtAtomicUint)
+                counterPositions[function->getName()].push_back(p);
+        }
+    }
+    if (counterPositions.empty())
+        return;
+
+    for (;;) {
+        TCounterCallSites sites(bodies);
+        sites.reach(getEntryPointMangledName().c_str());
+        for (TIntermNode* global : root->getSequence()) {
+            TIntermAggregate* aggregate = global != nullptr ? global->getAsAggregate() : nullptr;
+            if (global != nullptr && (aggregate == nullptr ||
+                                      (aggregate->getOp() != EOpFunction && aggregate->getOp() != EOpLinkerObjects)))
+                global->traverse(&sites);   // a global initializer runs before the entry point
+        }
+        sites.run();
+
+        bool resolved = false;
+        bool waiting = false;
+        for (auto entry = counterPositions.begin(); entry != counterPositions.end();) {
+            const TString& name = entry->first;
+            if (sites.reached.find(name) == sites.reached.end()) {
+                ++entry;
+                continue;
+            }
+            const std::vector<TIntermAggregate*>& calls = sites.calls[name];
+            TIntermAggregate* function = bodies[name];
+            TIntermSequence& parameters = function->getSequence()[0]->getAsAggregate()->getSequence();
+            std::map<long long, const TIntermTyped*> counters;
+            bool ready = true;
+            for (int position : entry->second) {
+                const TIntermTyped* counter = nullptr;
+                for (TIntermAggregate* call : calls) {
+                    const TIntermTyped* argument = position < (int)call->getSequence().size()
+                        ? call->getSequence()[position]->getAsTyped() : nullptr;
+                    const TIntermSymbol* argumentRoot = argument != nullptr ? CounterChainRoot(argument) : nullptr;
+                    if (argumentRoot != nullptr && argumentRoot->getBasicType() == EbtAtomicUint) {
+                        ready = false;   // the calling function's own counter parameter: that one is resolved first
+                        break;
+                    }
+                    if (argument == nullptr || ! IsConstantCounterChain(argument)) {
+                        error(infoSink, "an atomic counter selected by a computed array subscript cannot be passed "
+                                        "to a function parameter:");
+                        infoSink.info << "    " << name << "\n";
+                        return;
+                    }
+                    if (counter == nullptr)
+                        counter = argument;
+                    else if (! SameCounterChain(counter, argument)) {
+                        error(infoSink, "an atomic_uint function parameter receives different counters from its "
+                                        "calls:");
+                        infoSink.info << "    " << name << "\n";
+                        return;
+                    }
+                }
+                if (! ready)
+                    break;
+                const TIntermSymbol* parameter = parameters[position]->getAsSymbolNode();
+                if (parameter == nullptr || counter == nullptr)
+                    return;
+                counters[parameter->getId()] = counter;
+            }
+            if (! ready) {
+                waiting = true;
+                ++entry;
+                continue;
+            }
+
+            TCounterParameterSubstitution substitution(counters);
+            TCounterParameterUses leftover(counters);
+            for (size_t s = 1; s < function->getSequence().size(); ++s) {
+                function->getSequence()[s]->traverse(&substitution);
+                function->getSequence()[s]->traverse(&leftover);
+            }
+            if (leftover.found) {
+                error(infoSink, "an atomic_uint function parameter is used other than as the argument of a counter "
+                                "function or of a function call:");
+                infoSink.info << "    " << name << "\n";
+                return;
+            }
+            for (auto position = entry->second.rbegin(); position != entry->second.rend(); ++position) {
+                parameters.erase(parameters.begin() + *position);
+                for (TIntermAggregate* call : calls) {
+                    call->getSequence().erase(call->getSequence().begin() + *position);
+                    TQualifierList& qualifiers = call->getQualifierList();
+                    if (*position < (int)qualifiers.size())
+                        qualifiers.erase(qualifiers.begin() + *position);
+                }
+            }
+            entry = counterPositions.erase(entry);
+            resolved = true;
+        }
+        if (! resolved) {
+            if (waiting)
+                error(infoSink, "atomic_uint function parameters that receive only each other's counters:");
+            return;
+        }
+    }
 }
 
 //
