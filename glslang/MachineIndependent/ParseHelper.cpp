@@ -12249,6 +12249,15 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         else
             error(loc, "can only apply to 'in'", "point_mode", "");
     }
+    // [appgl-local] OVR_multiview: "If this layout qualifier is declared more than once in the same shader, all
+    // those declarations must set num_views to the same value; otherwise a compile-time error results." The value
+    // was parsed and kept nowhere, so a second declaration with another value went unnoticed.
+    if (publicType.shaderQualifiers.numViews != TQualifier::layoutNotSet) {
+        if (declaredNumViews == TQualifier::layoutNotSet)
+            declaredNumViews = publicType.shaderQualifiers.numViews;
+        else if (declaredNumViews != publicType.shaderQualifiers.numViews)
+            error(loc, "cannot change previously set layout value", "num_views", "");
+    }
 
     for (int i = 0; i < 3; ++i) {
         if (publicType.shaderQualifiers.localSizeNotDefault[i]) {
