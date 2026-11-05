@@ -717,7 +717,17 @@ TIntermTyped* TParseContext::handleBracketDereference(const TSourceLoc& loc, TIn
         // (using square brackets [ ]) and can be indexed with general integer expressions." An array of images in a
         // desktop shader that enables the extension is not held to the constant-index rule below, which GLSL 1.30
         // to 3.30 set for arrays of samplers; arrays of samplers keep it.
-        else if (base->getBasicType() == EbtSampler && version >= 130 &&
+        // [appgl-local] GLSL 1.10 and 1.20 place no restriction on the index of an array of samplers; GLSL 1.30 is
+        // the first version that requires an integral constant expression (section 4.1.7: "Samplers aggregated into
+        // arrays within a shader (using square brackets [ ]) can only be indexed with integral constant
+        // expressions"). Under the relaxed Vulkan rules the client may compile a desktop source at a later version
+        // than the one it declares; when the client hands over the declared version (setSourceVersion, 0 when
+        // unknown), that version decides whether the rule applies.
+        else if (base->getBasicType() == EbtSampler &&
+                 (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && profile != EEsProfile &&
+                          intermediate.getSourceVersion() != 0
+                      ? intermediate.getSourceVersion()
+                      : version) >= 130 &&
                  ! (base->getType().getSampler().isImage() && profile != EEsProfile &&
                     extensionTurnedOn(E_GL_ARB_shader_image_load_store))) {
             const char* explanation = "variable indexing sampler array";
