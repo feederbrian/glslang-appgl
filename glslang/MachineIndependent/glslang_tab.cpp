@@ -5887,6 +5887,8 @@ yyreduce:
             }
             (yyval.interm.intermTypedNode) = parseContext.handleUnaryMath((yyvsp[-1].interm).loc, errorOp, (yyvsp[-1].interm).op, (yyvsp[0].interm.intermTypedNode));
         } else {
+            // [appgl-local] unary plus returns its operand, which must be a value negate would take
+            parseContext.unaryPlusCheck((yyvsp[-1].interm).loc, (yyvsp[0].interm.intermTypedNode));
             (yyval.interm.intermTypedNode) = (yyvsp[0].interm.intermTypedNode);
             if ((yyval.interm.intermTypedNode)->getAsConstantUnion())
                 (yyval.interm.intermTypedNode)->getAsConstantUnion()->setExpression();

@@ -1000,6 +1000,20 @@ TIntermTyped* TParseContext::handleUnaryMath(const TSourceLoc& loc, const char* 
     return childNode;
 }
 
+// [appgl-local] "The arithmetic unary operators plus (+), negate (-), post- and pre-increment and decrement (-- and
+// ++) operate on integer or floating-point values (including vectors and matrices)", and only the operators the
+// language lists (not unary plus) operate on arrays and structures as whole entities. Unary plus changes no value, so
+// the grammar returns its operand; it takes the operand types negate takes: an integer or floating-point scalar,
+// vector or matrix, never an array, a structure, a block, a boolean, an opaque type or a void function result.
+void TParseContext::unaryPlusCheck(const TSourceLoc& loc, const TIntermTyped* operand)
+{
+    const TType& type = operand->getType();
+    const TBasicType basicType = type.getBasicType();
+    if (type.isArray() || (! isTypeInt(basicType) && basicType != EbtFloat && basicType != EbtFloat16 &&
+                           basicType != EbtDouble))
+        unaryOpError(loc, "+", operand->getCompleteString(intermediate.getEnhancedMsgs()));
+}
+
 //
 // Handle seeing a base.field dereference in the grammar.
 //

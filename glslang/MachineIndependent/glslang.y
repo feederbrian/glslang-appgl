@@ -610,6 +610,8 @@ unary_expression
             }
             $$ = parseContext.handleUnaryMath($1.loc, errorOp, $1.op, $2);
         } else {
+            // [appgl-local] unary plus returns its operand, which must be a value negate would take
+            parseContext.unaryPlusCheck($1.loc, $2);
             $$ = $2;
             if ($$->getAsConstantUnion())
                 $$->getAsConstantUnion()->setExpression();
