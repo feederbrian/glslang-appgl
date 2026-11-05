@@ -346,6 +346,7 @@ public:
 
     TIntermTyped* handleBinaryMath(const TSourceLoc&, const char* str, TOperator op, TIntermTyped* left, TIntermTyped* right);
     TIntermTyped* handleUnaryMath(const TSourceLoc&, const char* str, TOperator op, TIntermTyped* childNode);
+    void unaryPlusCheck(const TSourceLoc&, const TIntermTyped* operand);
     TIntermTyped* handleDotDereference(const TSourceLoc&, TIntermTyped* base, const TString& field);
     TIntermTyped* handleDotSwizzle(const TSourceLoc&, TIntermTyped* base, const TString& field);
     TIntermTyped* handleTypeCast(const TSourceLoc&, TType *castType, TIntermTyped *base);
