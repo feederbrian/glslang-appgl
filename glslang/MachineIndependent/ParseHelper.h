@@ -379,6 +379,10 @@ public:
     TSet<const TIntermTyped*> vkRelaxedAtomicCounterValues;  // what atomicCounter() returned: values, not counters
     bool vkRelaxedAtomicCounterCall = false;                 // inside the atomic call a counter function becomes
     TIntermTyped* vkRelaxedRemapFunctionCall(const TSourceLoc&, TFunction*, TIntermNode*);
+    // [appgl-local] an atomic counter passed to a function parameter of type atomic_uint
+    TFunction* vkRelaxedCounterArgumentCall(const TSourceLoc&, TFunction*, TIntermNode*& arguments);
+    TIntermTyped* vkRelaxedCounterParameterView(const TSourceLoc&, TIntermTyped* counter);
+    bool vkRelaxedIsRemappedCounter(const TIntermTyped*) const;
     // returns true if the variable was remapped to something else
     bool vkRelaxedRemapUniformVariable(const TSourceLoc&, TString&, const TPublicType&, TArraySizes*, TIntermTyped*, TType&);
     void vkRelaxedRemapUniformMembers(const TSourceLoc&, const TPublicType&, const TType&, const TString&);

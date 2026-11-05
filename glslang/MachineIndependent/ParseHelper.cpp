@@ -1494,6 +1494,10 @@ TIntermTyped* TParseContext::handleFunctionCall(const TSourceLoc& loc, TFunction
     TIntermTyped* result = nullptr;
 
     if (spvVersion.vulkan != 0 && spvVersion.vulkanRelaxed) {
+        // [appgl-local] A counter function called on an atomic_uint parameter, or a user function called with a
+        // declared counter: see vkRelaxedCounterArgumentCall.
+        function = vkRelaxedCounterArgumentCall(loc, function, arguments);
+
         // allow calls that are invalid in Vulkan Semantics to be invisibily
         // remapped to equivalent valid functions
         result = vkRelaxedRemapFunctionCall(loc, function, arguments);
@@ -10057,6 +10061,177 @@ TIntermTyped* TParseContext::vkRelaxedRemapFunctionCall(const TSourceLoc& loc, T
     return result;
 }
 
+//
+// [appgl-local] Atomic counters passed to function parameters under the relaxed rules.
+//
+// The relaxed rules make every atomic counter a member of a buffer block (vkRelaxedRemapUniformVariable): a counter
+// declared `uniform atomic_uint y` is read as a uint member of that block, and the counter functions take such a
+// member (Initialize.cpp declares them on 'volatile coherent nontemporal uint'). A function parameter of type
+// atomic_uint has no member of its own: it is an opaque handle to the counter the caller passes, and opaque
+// variables "can be passed as in parameters with matching types" (GLSL 4.60 section 4.1.7). Its counter is known
+// only at the call, so the link resolves the parameter (TIntermediate::resolveAtomicCounterParameters); the parser
+// keeps both sides of such a call within the GLSL rules:
+//  - a counter function called on a counter parameter, or on an element of one, is called on a stand-in for the
+//    member the caller will pass, and so takes the form it takes on a declared counter;
+//  - a user function called with a declared counter resolves against an overload that takes atomic_uint at that
+//    position.
+//
+
+// A declared counter as the relaxed rules give it: a member of an atomic counter buffer block, or an element of one
+// (an element's own type is a temporary; the member it selects from is the block's).
+bool TParseContext::vkRelaxedIsRemappedCounter(const TIntermTyped* node) const
+{
+    if (node == nullptr || node->getBasicType() != EbtUint)
+        return false;
+    while (const TIntermBinary* binary = node->getAsBinaryNode()) {
+        if (binary->getOp() == EOpIndexDirect || binary->getOp() == EOpIndexIndirect) {
+            node = binary->getLeft();
+            continue;
+        }
+        if (binary->getOp() != EOpIndexDirectStruct)
+            return false;
+        const TIntermSymbol* block = binary->getLeft()->getAsSymbolNode();
+        if (block == nullptr)
+            return false;
+        for (const auto& counterBuffer : atomicCounterBuffers) {
+            if (counterBuffer.second != nullptr && counterBuffer.second->getUniqueId() == block->getId())
+                return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+// The stand-in for the counter a parameter receives: element 0 of a one-element array of the counter member's type
+// (with the parameter's own array dimensions inside), carrying the parameter's symbol id so that the link finds it.
+// An element of a counter array parameter keeps its subscripts on the stand-in. Returns nullptr for a counter that
+// is not a parameter's.
+TIntermTyped* TParseContext::vkRelaxedCounterParameterView(const TSourceLoc& loc, TIntermTyped* counter)
+{
+    if (TIntermBinary* binary = counter->getAsBinaryNode()) {
+        if (binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexIndirect)
+            return nullptr;
+        TIntermTyped* base = vkRelaxedCounterParameterView(loc, binary->getLeft());
+        if (base == nullptr)
+            return nullptr;
+        TIntermTyped* element = intermediate.addIndex(binary->getOp(), base, binary->getRight(), binary->getLoc());
+        element->setType(TType(base->getType(), 0));
+        return element;
+    }
+    TIntermSymbol* parameter = counter->getAsSymbolNode();
+    if (parameter == nullptr || parameter->getBasicType() != EbtAtomicUint || ! parameter->getQualifier().isParamInput())
+        return nullptr;
+    TType holderType(EbtUint, EvqBuffer);
+    holderType.getQualifier().volatil = true;
+    holderType.getQualifier().coherent = true;
+    holderType.getQualifier().precision = parameter->getQualifier().precision;
+    TArraySizes* sizes = new TArraySizes;
+    sizes->addInnerSize(1);
+    if (parameter->getType().isArray())
+        sizes->addInnerSizes(*parameter->getType().getArraySizes());
+    holderType.transferArraySizes(sizes);
+    // A name no declaration can have: merging several units looks linkable symbols up by name.
+    TIntermSymbol* holder = new TIntermSymbol(parameter->getId(), parameter->getName() + "@counter",
+                                              intermediate.getStage(), holderType);
+    holder->setLoc(loc);
+    TIntermTyped* view = intermediate.addIndex(EOpIndexDirect, holder, intermediate.addConstantUnion(0, loc), loc);
+    view->setType(TType(holderType, 0));
+    return view;
+}
+
+// Rebuilds a call as described above. A counter function whose first argument is a counter parameter (or an element
+// of one) takes the parameter's stand-in there, and vkRelaxedRemapFunctionCall then remaps it as it remaps the call
+// on a declared counter. A user function called with declared counters takes atomic_uint at their positions when an
+// overload of that name declared in the shader takes atomic_uint, with the same array dimensions, at every one of
+// them. Any other call is returned unchanged.
+TFunction* TParseContext::vkRelaxedCounterArgumentCall(const TSourceLoc& loc, TFunction* function, TIntermNode*& arguments)
+{
+    if (function == nullptr || arguments == nullptr || function->getBuiltInOp() != EOpNull ||
+        function->getParamCount() == 0)
+        return function;
+    const int count = function->getParamCount();
+    TIntermAggregate* aggregate = count > 1 ? arguments->getAsAggregate() : nullptr;
+    if (count > 1 && (aggregate == nullptr || (int)aggregate->getSequence().size() != count))
+        return function;
+    const auto argumentAt = [&](int i) -> TIntermTyped* {
+        return count == 1 ? arguments->getAsTyped() : aggregate->getSequence()[i]->getAsTyped();
+    };
+    const auto rebuild = [&](const std::map<int, const TType*>& types) -> TFunction* {
+        TFunction* call = new TFunction(&function->getName(), function->getType(), function->getBuiltInOp());
+        for (int i = 0; i < count; ++i) {
+            TParameter param;
+            param.copyParam((*function)[i]);
+            const auto type = types.find(i);
+            if (type != types.end()) {
+                param.type = new TType;
+                param.type->shallowCopy(*type->second);
+            }
+            call->addParameter(param);
+        }
+        return call;
+    };
+
+    static const char* const counterFunctions[] = {
+        "atomicCounterIncrement", "atomicCounterDecrement", "atomicCounter",
+        "atomicCounterAdd", "atomicCounterSubtract", "atomicCounterMin", "atomicCounterMax", "atomicCounterAnd",
+        "atomicCounterOr", "atomicCounterXor", "atomicCounterExchange", "atomicCounterCompSwap",
+        "atomicCounterAddARB", "atomicCounterSubtractARB", "atomicCounterMinARB", "atomicCounterMaxARB",
+        "atomicCounterAndARB", "atomicCounterOrARB", "atomicCounterXorARB", "atomicCounterExchangeARB",
+        "atomicCounterCompSwapARB",
+    };
+    bool counterFunction = false;
+    if (function->getName().compare(0, 13, "atomicCounter") == 0) {
+        for (const char* name : counterFunctions)
+            counterFunction = counterFunction || function->getName() == name;
+    }
+    if (counterFunction) {
+        TIntermTyped* counter = argumentAt(0);
+        if (counter == nullptr || counter->getBasicType() != EbtAtomicUint)
+            return function;
+        TIntermTyped* view = vkRelaxedCounterParameterView(loc, counter);
+        if (view == nullptr)
+            return function;
+        if (count == 1)
+            arguments = view;
+        else
+            aggregate->getSequence()[0] = view;
+        return rebuild({ { 0, &view->getType() } });
+    }
+
+    std::map<int, const TType*> counters;
+    for (int i = 0; i < count; ++i) {
+        const TIntermTyped* argument = argumentAt(i);
+        if (! vkRelaxedIsRemappedCounter(argument))
+            continue;
+        TType* type = new TType(EbtAtomicUint, EvqIn);
+        if (argument->getType().isArray())
+            type->copyArraySizes(*argument->getType().getArraySizes());
+        counters[i] = type;
+    }
+    if (counters.empty())
+        return function;
+    TFunction* call = rebuild(counters);
+    TVector<const TFunction*> candidates;
+    bool builtIn = false;
+    symbolTable.findFunctionNameList(call->getMangledName(), candidates, builtIn);
+    if (builtIn)
+        return function;
+    for (const TFunction* candidate : candidates) {
+        if (candidate->getParamCount() != count)
+            continue;
+        bool takesCounters = true;
+        for (const auto& counter : counters) {
+            const TType& formal = *(*candidate)[counter.first].type;
+            takesCounters = takesCounters && formal.getBasicType() == EbtAtomicUint &&
+                            formal.isArray() == counter.second->isArray() &&
+                            (! formal.isArray() || *formal.getArraySizes() == *counter.second->getArraySizes());
+        }
+        if (takesCounters)
+            return call;
+    }
+    return function;
+}
+
 // When a declaration includes a type, but not a variable name, it can be used
 // to establish defaults.
 void TParseContext::declareTypeDefaults(const TSourceLoc& loc, const TPublicType& publicType)
@@ -10682,7 +10857,9 @@ TIntermNode* TParseContext::vkRelaxedRemapFunctionArgument(const TSourceLoc& loc
         // (`t[1]` in `vec4 f(in sampler2D t[2])`, a constant or a computed subscript) is a real access chain into
         // that parameter: it is passed as written. The member paths below are spelled with their subscripts and
         // looked up by name; such a spelling names no symbol here, and the fallback would declare a new unbound
-        // opaque variable in its place, so every element would read one texture unit.
+        // opaque variable in its place, so every element would read one texture unit. An element of an atomic
+        // counter array parameter (`c[1]` in `void f(atomic_uint c[2])`) is passed as written for the same reason:
+        // the link gives it the counter the caller passed (TIntermediate::resolveAtomicCounterParameters).
         TIntermTyped* chainRoot = intermTyped;
         while (TIntermBinary* binary = chainRoot->getAsBinaryNode()) {
             if (binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexIndirect)
@@ -10690,7 +10867,8 @@ TIntermNode* TParseContext::vkRelaxedRemapFunctionArgument(const TSourceLoc& loc
             chainRoot = binary->getLeft();
         }
         const TIntermSymbol* rootSymbol = chainRoot->getAsSymbolNode();
-        if (chainRoot != intermTyped && rootSymbol != nullptr && rootSymbol->getBasicType() == EbtSampler &&
+        if (chainRoot != intermTyped && rootSymbol != nullptr &&
+            (rootSymbol->getBasicType() == EbtSampler || rootSymbol->getBasicType() == EbtAtomicUint) &&
             rootSymbol->getType().isArray() &&
             (rootSymbol->getQualifier().storage == EvqIn || rootSymbol->getQualifier().storage == EvqConstReadOnly)) {
             TParameter param = { 0, new TType, {} };

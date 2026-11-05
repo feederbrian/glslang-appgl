@@ -1296,6 +1296,7 @@ protected:
     void mergeErrorCheck(TInfoSink&, const TIntermSymbol&, const TIntermSymbol&);
     void checkCallGraphCycles(TInfoSink&);
     void checkCallGraphBodies(TInfoSink&, bool keepUncalled);
+    void resolveAtomicCounterParameters(TInfoSink&);
     int resolveCrossUnitCall(TInfoSink&, TCall&, TIntermSequence& functionSequence);
     void inOutLocationCheck(TInfoSink&);
     void sharedBlockCheck(TInfoSink&);
