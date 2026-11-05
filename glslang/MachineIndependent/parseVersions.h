@@ -90,6 +90,9 @@ public:
 
     virtual TExtensionBehavior getExtensionBehavior(const char*);
     virtual bool extensionTurnedOn(const char* const extension);
+    // [appgl-local] Whether a #extension directive turned on a name the runtime advertises and the extension
+    // table does not register (updateExtensionBehavior accepts such a directive without an extensionBehavior entry).
+    bool appglDirectiveTurnedOn(const char* extension) const;
     virtual bool extensionsTurnedOn(size_t numExtensions, const char* const extensions[]);
     virtual void updateExtensionBehavior(int line, const char* const extension, const char* behavior);
     virtual void updateExtensionBehavior(const char* const extension, TExtensionBehavior);
@@ -185,6 +188,8 @@ public:
 
 protected:
     TMap<TString, TExtensionBehavior> extensionBehavior;    // for each extension string, what its current behavior is
+    // [appgl-local] the behaviour the directives gave each name the runtime advertises and the table does not register
+    TMap<TString, TExtensionBehavior> appglDirectiveBehavior;
     TMap<TString, unsigned int> extensionMinSpv;            // for each extension string, store minimum spirv required
     TVector<TString> spvUnsupportedExt;                     // for extensions reserved for spv usage.
     EShMessages messages;        // errors/warnings/rule-sets
