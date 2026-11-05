@@ -5801,6 +5801,16 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
         version < 400) {
         profileRequires(loc, ECoreProfile | ECompatibilityProfile, 410, E_GL_ARB_gpu_shader_fp64, "vertex-shader `double` type");
     }
+    // [appgl-local] "Auxiliary storage qualifiers can only be used with the in or out storage qualifiers" (GLSL 4.40
+    // to 4.60 section 4.3). GLSL 4.00 and 4.10 have only the storage qualifiers centroid in, sample in, patch in,
+    // centroid out, sample out and patch out, GL_ARB_gpu_shader5 adds sample in and sample out alone, and GLSL ES 3.20
+    // gives the auxiliary qualifiers to input and output variables only. A global declaration of any other storage
+    // (uniform, const, shared, or none) cannot carry centroid, sample or patch. Members of blocks and of structures,
+    // parameters and locals have their own checks.
+    if (! parsingBuiltins && (qualifier.centroid || qualifier.sample || qualifier.patch) &&
+        qualifier.storage != EvqVaryingIn && qualifier.storage != EvqVaryingOut)
+        error(loc, "can only be used with the in or out storage qualifiers",
+              qualifier.sample ? "sample" : (qualifier.centroid ? "centroid" : "patch"), "");
     if (qualifier.storage != EvqVaryingIn && qualifier.storage != EvqVaryingOut)
         return;
 
