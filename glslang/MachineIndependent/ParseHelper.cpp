@@ -1339,6 +1339,15 @@ TFunction* TParseContext::handleFunctionDeclarator(const TSourceLoc& loc, TFunct
 
     arrayObjectCheck(loc, function.getType(), "array in function return type");
 
+    // [appgl-local] A sampler or image can only be declared as a function parameter or in a uniform variable
+    // (GLSL 1.10 and 4.60 section 4.1.7); a sampler or image return value is refused at the return statement. A
+    // struct that holds a sampler or image, at any depth or as an array of such structs, cannot be the return type
+    // of a function either: the declared type is checked, for a prototype and a definition alike, on every client.
+    // With GL_ARB_bindless_texture samplers and images are values: such a struct may be returned there.
+    if (! parsingBuiltins && function.getType().getBasicType() == EbtStruct &&
+        containsFieldWithBasicType(function.getType(), EbtSampler) && ! extensionTurnedOn(E_GL_ARB_bindless_texture))
+        error(loc, "function return type cannot be a struct containing a sampler or image", function.getName().c_str(), "");
+
     if (prototype) {
         // All built-in functions are defined, even though they don't have a body.
         // Count their prototype as a definition instead.
@@ -6179,6 +6188,16 @@ void TParseContext::parameterTypeCheck(const TSourceLoc& loc, TStorageQualifier 
         type.getBasicType() == EbtSampler && intermediate.IsRequestedExtension(E_GL_ARB_bindless_texture);
     if ((qualifier == EvqOut || qualifier == EvqInOut) && type.isOpaque() && !bindlessHandle)
         error(loc, "samplers and atomic_uints cannot be output parameters", type.getBasicTypeString().c_str(), "");
+    // [appgl-local] An out or inout argument is an l-value copied back to the caller when the function returns
+    // (GLSL 4.60 section 6.1.1). A sampler or image cannot be treated as an l-value nor be assigned into (GLSL 1.20
+    // and 4.60 section 4.1.7), and the operands of an assignment cannot contain one (GLSL 4.60 section 5.7; the
+    // assignment operator already refuses a struct holding a sampler, see opaqueCheck). A struct that holds a
+    // sampler or image, at any depth or as an array of such structs, is therefore not an out or inout parameter
+    // either, on every client. With GL_ARB_bindless_texture samplers and images are l-values: such a struct is
+    // allowed there.
+    if ((qualifier == EvqOut || qualifier == EvqInOut) && type.getBasicType() == EbtStruct &&
+        containsFieldWithBasicType(type, EbtSampler) && ! extensionTurnedOn(E_GL_ARB_bindless_texture))
+        error(loc, "structs containing samplers or images cannot be output parameters", type.getTypeName().c_str(), "");
     if (!parsingBuiltins && type.contains16BitFloat())
         requireFloat16Arithmetic(loc, type.getBasicTypeString().c_str(), "float16 types can only be in uniform block or buffer storage");
     if (!parsingBuiltins && type.contains16BitInt())
