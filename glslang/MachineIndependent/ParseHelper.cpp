@@ -6488,7 +6488,19 @@ void TParseContext::declareArray(const TSourceLoc& loc, const TString& identifie
 
     arrayLimitCheck(loc, identifier, type.getOuterArraySize());
 
+    // [appgl-local] "It is a compile-time error to redeclare an unsized array with a size equal to or smaller than
+    // any index used earlier in the shader to index the array" (GLSL 4.60 section 4.1.9). The implicit size is one
+    // more than the largest constant index used so far, in the outermost dimension (the only one that can be
+    // unsized). A redeclaration without a size keeps that record, so that the size an initializer gives the array
+    // meets the same rule (executeInitializer).
+    const int indexedSize = existingType.getImplicitArraySize();
+    if (type.isSizedArray() && type.getOuterArraySize() < indexedSize)
+        error(loc, "array size must be greater than every constant index used earlier", identifier.c_str(),
+              "(size %d, largest index %d)", type.getOuterArraySize(), indexedSize - 1);
+
     existingType.updateArraySizes(type);
+    if (indexedSize > 1 && existingType.isUnsizedArray())
+        existingType.updateImplicitArraySize(indexedSize);
 
     if (isIoResizeArray(type))
         checkIoArraysConsistency(loc);
@@ -11154,8 +11166,17 @@ TIntermNode* TParseContext::executeInitializer(const TSourceLoc& loc, TIntermTyp
     }
 
     // Fix outer arrayness if variable is unsized, getting size from the initializer
-    if (initializer->getType().isSizedArray() && variable->getType().isUnsizedArray())
+    if (initializer->getType().isSizedArray() && variable->getType().isUnsizedArray()) {
+        // [appgl-local] An unsized array redeclared with an initializer takes its size from it, and that size must be
+        // greater than every constant index used earlier, as an explicit size must (declareArray). A fresh
+        // declaration has no earlier index.
+        const int indexedSize = variable->getType().getImplicitArraySize();
+        if (initializer->getType().getOuterArraySize() < indexedSize)
+            error(loc, "array size must be greater than every constant index used earlier",
+                  variable->getName().c_str(), "(size %d, largest index %d)",
+                  initializer->getType().getOuterArraySize(), indexedSize - 1);
         variable->getWritableType().changeOuterArraySize(initializer->getType().getOuterArraySize());
+    }
 
     // Inner arrayness can also get set by an initializer
     if (initializer->getType().isArrayOfArrays() && variable->getType().isArrayOfArrays() &&
