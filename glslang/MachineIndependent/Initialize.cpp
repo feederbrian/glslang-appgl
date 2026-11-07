@@ -6314,6 +6314,14 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "\n");
     }
 
+    // [appgl-local] GL_ARB_compute_variable_group_size: the workgroup size of the dispatch, an input (so it cannot
+    // size an array), declared where the other desktop compute built-ins are
+    if (profile != EEsProfile && version >= 420) {
+        stageBuiltins[EShLangCompute].append(
+            "in highp uvec3 gl_LocalGroupSizeARB;"
+            "\n");
+    }
+
     // GL_QCOM_tile_shading
     if ((profile == EEsProfile && version >= 310) ||
         (profile != EEsProfile && version >= 460)) {
@@ -10470,6 +10478,12 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
             (profile == EEsProfile && version >= 310)) {
             symbolTable.setVariableExtensions("gl_DeviceIndex",  1, &E_GL_EXT_device_group);
             symbolTable.setVariableExtensions("gl_ViewIndex",    1, &E_GL_EXT_multiview);
+        }
+
+        // [appgl-local] GL_ARB_compute_variable_group_size: the extension is required at every version
+        if (profile != EEsProfile && version >= 420) {
+            BuiltInVariable("gl_LocalGroupSizeARB", EbvLocalGroupSizeARB, symbolTable);
+            symbolTable.setVariableExtensions("gl_LocalGroupSizeARB", 1, &E_GL_ARB_compute_variable_group_size);
         }
 
         if (profile != EEsProfile && version < 430) {

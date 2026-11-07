@@ -626,6 +626,15 @@ void TIntermediate::mergeModes(TInfoSink& infoSink, TIntermediate& unit)
 
     MERGE_TRUE(pointMode);
 
+    // [appgl-local] GL_ARB_compute_variable_group_size: "If one compute shader attached to a program declares a
+    // variable local group size and a second compute shader attached to the same program declares a fixed local
+    // group size, a link-time error results." Checked against the units merged so far, before this unit's fixed
+    // size is merged in.
+    if ((localSizeVariable && (unit.isLocalSizeSet() || unit.isLocalSizeSpecialized())) ||
+        (unit.localSizeVariable && (isLocalSizeSet() || isLocalSizeSpecialized())))
+        error(infoSink, "Contradictory local size: one shader declares local_size_variable and another a fixed local size");
+    MERGE_TRUE(localSizeVariable);
+
     for (int i = 0; i < 3; ++i) {
         // The GLSL specification requires that all workgroup size declarations must match
         // but not all units have to declare the layout.

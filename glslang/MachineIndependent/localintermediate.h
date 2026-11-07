@@ -711,6 +711,9 @@ public:
         return true;
     }
     int getLocalSizeSpecId(int dim) const { return localSizeSpecId[dim]; }
+    // [appgl-local] GL_ARB_compute_variable_group_size: the shader declares layout(local_size_variable) in
+    void setLocalSizeVariable() { localSizeVariable = true; }
+    bool isLocalSizeVariable() const { return localSizeVariable; }
     bool isLocalSizeSpecialized() const
     {
         // Return true if any component has been specialized.
@@ -1350,6 +1353,7 @@ protected:
     int localSize[3];
     bool localSizeNotDefault[3];
     int localSizeSpecId[3];
+    bool localSizeVariable = false;    // [appgl-local] GL_ARB_compute_variable_group_size
     unsigned long long uniqueId;
 
     std::string globalUniformBlockName;

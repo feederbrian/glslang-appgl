@@ -830,6 +830,9 @@ spv::BuiltIn TGlslangToSpvTraverser::TranslateBuiltInDecoration(glslang::TBuiltI
 
     case glslang::EbvNumWorkGroups:        return spv::BuiltIn::NumWorkgroups;
     case glslang::EbvWorkGroupSize:        return spv::BuiltIn::WorkgroupSize;
+    // [appgl-local] GL_ARB_compute_variable_group_size: an Input variable decorated WorkgroupSize, the
+    // threadgroup size the dispatch gives (the MSL back end's [[threads_per_threadgroup]])
+    case glslang::EbvLocalGroupSizeARB:    return spv::BuiltIn::WorkgroupSize;
     case glslang::EbvWorkGroupId:          return spv::BuiltIn::WorkgroupId;
     case glslang::EbvLocalInvocationId:    return spv::BuiltIn::LocalInvocationId;
     case glslang::EbvLocalInvocationIndex: return spv::BuiltIn::LocalInvocationIndex;
