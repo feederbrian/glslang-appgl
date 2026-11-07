@@ -362,6 +362,9 @@ enum TBuiltInVariable {
     EbvSamplerHeapEXT,
     EbvResourceHeapEXT,
 
+    // [appgl-local] GL_ARB_compute_variable_group_size: the workgroup size of the dispatch
+    EbvLocalGroupSizeARB,
+
     EbvLast
 };
 
@@ -569,6 +572,8 @@ __inline const char* GetBuiltInVariableString(TBuiltInVariable v)
     case EbvHitSphereRadiusNV:          return "HitSphereRadiusNV";
     case EbvHitLSSPositionsNV:          return "HitSpherePositionsNV";
     case EbvHitLSSRadiiNV:              return "HitLSSRadiiNV";
+
+    case EbvLocalGroupSizeARB:          return "LocalGroupSizeARB";    // [appgl-local]
 
     default:                      return "unknown built-in variable";
     }

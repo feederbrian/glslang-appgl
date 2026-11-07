@@ -7394,6 +7394,13 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
         }
     }
     if (language == EShLangCompute) {
+        // [appgl-local] GL_ARB_compute_variable_group_size: the local group size is given by the dispatch
+        if (id == "local_size_variable") {
+            requireProfile(loc, ~EEsProfile, "local_size_variable");
+            requireExtensions(loc, 1, &E_GL_ARB_compute_variable_group_size, "local_size_variable");
+            publicType.shaderQualifiers.localSizeVariable = true;
+            return;
+        }
         if (id.compare(0, 17, "derivative_group_") == 0) {
             requireExtensions(loc, 1, &E_GL_NV_compute_shader_derivatives, "compute shader derivatives");
             if (id == "derivative_group_quadsnv") {
@@ -8636,6 +8643,8 @@ void TParseContext::checkNoShaderLayouts(const TSourceLoc& loc, const TShaderQua
         if (shaderQualifiers.localSizeSpecId[i] != TQualifier::layoutNotSet)
             error(loc, message, "local_size id", "");
     }
+    if (shaderQualifiers.localSizeVariable)    // [appgl-local]
+        error(loc, message, "local_size_variable", "");
     if (shaderQualifiers.vertices != TQualifier::layoutNotSet) {
         if (language == EShLangGeometry || language == EShLangMesh)
             error(loc, message, "max_vertices", "");
@@ -12551,6 +12560,9 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
 
     for (int i = 0; i < 3; ++i) {
         if (publicType.shaderQualifiers.localSizeNotDefault[i]) {
+            // [appgl-local] GL_ARB_compute_variable_group_size: a fixed size after local_size_variable
+            if (publicType.qualifier.storage == EvqVaryingIn && intermediate.isLocalSizeVariable())
+                error(loc, "cannot be combined with local_size_variable", "local_size", "");
             if (publicType.qualifier.storage == EvqVaryingIn) {
                 if (! intermediate.setLocalSize(i, publicType.shaderQualifiers.localSize[i]))
                     error(loc, "cannot change previously set size", "local_size", "");
@@ -12638,6 +12650,19 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
             if (workGroupSize != nullptr)
                 workGroupSize->getWritableType().getQualifier().specConstant = true;
         }
+    }
+
+    // [appgl-local] GL_ARB_compute_variable_group_size: "If a compute shader including a local_size_variable
+    // qualifier also declares a fixed local group size using the local_size_x, local_size_y, or local_size_z
+    // qualifiers, a compile-time error results." A fixed size in the same declaration or an earlier one is set by
+    // now; one in a later declaration is refused above.
+    if (publicType.shaderQualifiers.localSizeVariable) {
+        if (publicType.qualifier.storage != EvqVaryingIn)
+            error(loc, "can only apply to 'in'", "local_size_variable", "");
+        else if (intermediate.isLocalSizeSet() || intermediate.isLocalSizeSpecialized())
+            error(loc, "cannot be combined with local_size_x, local_size_y or local_size_z", "local_size_variable", "");
+        else
+            intermediate.setLocalSizeVariable();
     }
 
     if (publicType.shaderQualifiers.earlyFragmentTests) {
