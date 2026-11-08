@@ -406,6 +406,14 @@ public:
     // has no implicit conversions while a rewritten source may carry a later version.
     void setSourceVersion(int v) { sourceVersion = v; }
     int getSourceVersion() const { return sourceVersion; }
+    // [appgl-local] The version a desktop source declared when the client compiles it under the relaxed
+    // Vulkan rules at the later version it rewrote the source to (setSourceVersion); 0 for every other
+    // client, for an ES source and when the client hands no version over. The rules of the declared
+    // language that the later version would change consult it.
+    int relaxedDeclaredVersion() const
+    {
+        return spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && profile != EEsProfile ? sourceVersion : 0;
+    }
     void setSpv(const SpvVersion& s)
     {
         spvVersion = s;
