@@ -6765,7 +6765,13 @@ void TParseContext::nestedBlockCheck(const TSourceLoc& loc, const bool allowedIn
 
 void TParseContext::nestedStructCheck(const TSourceLoc& loc)
 {
-    if (structNestingLevel > 0 || blockNestingLevel > 0)
+    // [appgl-local] GLSL 1.10 section 4.1.8 supports embedded structure definitions ("embedded structures
+    // must have a declarator. A name given to an embedded struct is scoped at the same level as the struct it
+    // is embedded in"); GLSL 1.20 removed them. A desktop source declared at 1.10 that the client compiles at
+    // a later version under the relaxed rules may define a structure inside a structure, not inside a block.
+    const bool embeddedStructure = structNestingLevel > 0 && blockNestingLevel == 0 &&
+                                   intermediate.relaxedDeclaredVersion() == 110;
+    if ((structNestingLevel > 0 || blockNestingLevel > 0) && ! embeddedStructure)
         error(loc, "cannot nest a structure definition inside a structure or block", "", "");
     ++structNestingLevel;
 }
