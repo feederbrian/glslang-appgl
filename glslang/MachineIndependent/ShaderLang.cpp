@@ -945,6 +945,12 @@ bool ProcessDeferred(
     std::unique_ptr<TSymbolTable> symbolTable(new TSymbolTable);
     if (cachedTable)
         symbolTable->adoptLevels(*cachedTable);
+    // [appgl-local] GLSL 1.10 section 4.2: "All variables in the same scope share the same name space.
+    // Functions names are always identifiable as function names based on context, and they have their own
+    // name space." A 1.10 compile keeps the two apart (InitializeStageSymbolTable); so does a desktop source
+    // declared at 1.10 that the client compiles at a later version under the relaxed rules.
+    if (intermediate.relaxedDeclaredVersion() == 110)
+        symbolTable->setSeparateNameSpaces();
 
     if (intermediate.getUniqueId() != 0)
         symbolTable->overwriteUniqueId(intermediate.getUniqueId());

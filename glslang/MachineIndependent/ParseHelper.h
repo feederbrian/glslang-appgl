@@ -332,6 +332,7 @@ public:
 
     void handlePragma(const TSourceLoc&, const TVector<TString>&) override;
     TIntermTyped* handleVariable(const TSourceLoc&, TSymbol* symbol, const TString* string);
+    const TString* constantUseFunctionName(const TIntermTyped*) const;  // [appgl-local]
     TIntermTyped* handleBracketDereference(const TSourceLoc&, TIntermTyped* base, TIntermTyped* index);
     void handleIndexLimits(const TSourceLoc&, TIntermTyped* base, TIntermTyped* index);
 
@@ -670,6 +671,10 @@ protected:
     // name and storage qualifier ("gl_PerVertex/out"). A member of such a block cannot be
     // redeclared again outside the block redeclaration.
     TSet<TString> redeclaredBuiltinBlocks;
+
+    // [appgl-local] A front-end constant read where its name also names a user function, under separate
+    // name spaces: the folded node and the name, so that the name followed by '(' still calls the function.
+    TMap<const TIntermTyped*, const TString*> constantUseNames;
 };
 
 } // end namespace glslang

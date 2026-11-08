@@ -569,9 +569,20 @@ TIntermTyped* TParseContext::handleVariable(const TSourceLoc& loc, TSymbol* symb
         if (variable->getName() == "gl_RayFlagsForceOpacityMicromap2StateEXT")
             intermediate.setUsesOpacityMicromap2StateFlag();
 
-        if (variable->getType().getQualifier().isFrontEndConstant())
+        if (variable->getType().getQualifier().isFrontEndConstant()) {
             node = intermediate.addConstantUnion(variable->getConstArray(), variable->getType(), loc);
-        else
+            // [appgl-local] GLSL 1.10 section 4.2: function names "are always identifiable as function
+            // names based on context, and they have their own name space". A constant's use folds to its
+            // value and loses its name; keep the name where a user function shares it, for a call through
+            // that name.
+            if (intermediate.relaxedDeclaredVersion() == 110 && string != nullptr) {
+                bool builtInName = false;
+                TVector<const TFunction*> functions;
+                symbolTable.findFunctionNameList(*string + "(", functions, builtInName);
+                if (! functions.empty() && ! builtInName)
+                    constantUseNames[node] = string;
+            }
+        } else
             node = intermediate.addSymbol(*variable, loc);
     }
 
@@ -584,6 +595,13 @@ TIntermTyped* TParseContext::handleVariable(const TSourceLoc& loc, TSymbol* symb
     }
 
     return node;
+}
+
+// [appgl-local] The name of the user function a folded constant's use shares, or nullptr (constantUseNames).
+const TString* TParseContext::constantUseFunctionName(const TIntermTyped* node) const
+{
+    const auto it = constantUseNames.find(node);
+    return it == constantUseNames.end() ? nullptr : it->second;
 }
 
 //

@@ -478,7 +478,13 @@ public:
             const TString& insertName = symbol.getMangledName();
             if (symbol.getAsFunction()) {
                 // make sure there isn't a variable of this name
-                if (! separateNameSpaces && level.find(name) != level.end())
+                // [appgl-local] with separate name spaces (GLSL 1.10), nor a structure of this name: a
+                // structure's constructor is called as a function is (GLSL 1.10 section 5.4.3), so a call
+                // could not tell the two apart
+                const tLevel::const_iterator sameName = level.find(name);
+                if (sameName != level.end() &&
+                    (! separateNameSpaces ||
+                     (sameName->second->getAsVariable() != nullptr && sameName->second->getAsVariable()->isUserType())))
                     return false;
 
                 // insert, and whatever happens is okay
@@ -743,8 +749,11 @@ public:
     {
         symbol.setUniqueId(++uniqueId);
 
-        // make sure there isn't a function of this variable name
-        if (! separateNameSpaces && ! symbol.getAsFunction() && table[currentLevel()]->hasFunctionName(symbol.getName()))
+        // make sure there isn't a function of this variable name ([appgl-local] with separate name spaces
+        // (GLSL 1.10) a structure's name still may not be a function's: its constructor is called as one is)
+        const bool userTypeName = symbol.getAsVariable() != nullptr && symbol.getAsVariable()->isUserType();
+        if ((! separateNameSpaces || userTypeName) && ! symbol.getAsFunction() &&
+            table[currentLevel()]->hasFunctionName(symbol.getName()))
             return false;
 
         // check for not overloading or redefining a built-in function
