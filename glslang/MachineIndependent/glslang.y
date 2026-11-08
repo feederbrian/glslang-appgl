@@ -567,6 +567,9 @@ function_identifier
                 parseContext.reservedErrorCheck(symbol->getLoc(), symbol->getName());
                 TFunction *function = new TFunction(&symbol->getName(), TType(EbtVoid));
                 $$.function = function;
+            } else if (const TString* name = parseContext.constantUseFunctionName($1)) {
+                // [appgl-local] a user function named as a constant in scope (separate name spaces)
+                $$.function = new TFunction(name, TType(EbtVoid));
             } else
                 parseContext.error($1->getLoc(), "function call, method, or subroutine call expected", "", "");
         }
