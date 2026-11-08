@@ -2539,7 +2539,16 @@ TIntermNode* TParseContext::handleReturnValue(const TSourceLoc& loc, TIntermType
         if (converted) {
             if (*currentFunctionType != converted->getType())
                 error(loc, "cannot convert return value to function return type", "return", "");
-            if (version < 420)
+            // [appgl-local] GLSL 4.20 section 6.1 and GL_ARB_shading_language_420pack bring the implicit
+            // conversion of a return value; before them a conversion applies "only as indicated by other
+            // sections" (GLSL 1.20 to 4.10, section 4.1.10) and none indicates a return. Under the relaxed
+            // rules that compile desktop OpenGL GLSL a desktop source below 4.20 without the extension is
+            // refused; every other client keeps the warning.
+            if (version < 420 && ! isEsProfile() && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed &&
+                ! extensionTurnedOn(E_GL_ARB_shading_language_420pack))
+                error(loc, "type conversion on return values requires GLSL 4.20 or GL_ARB_shading_language_420pack",
+                      "return", "");
+            else if (version < 420)
                 warn(loc, "type conversion on return values was not explicitly allowed until version 420",
                      "return", "");
             branch = intermediate.addBranch(EOpReturn, converted, loc);
