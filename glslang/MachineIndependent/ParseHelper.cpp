@@ -690,9 +690,19 @@ TIntermTyped* TParseContext::handleBracketDereference(const TSourceLoc& loc, TIn
         if (base->getType().isUnsizedArray()) {
             // we have a variable index into an unsized array, which is okay,
             // depending on the situation
-            if (base->getAsSymbolNode() && isIoResizeArray(base->getType()))
-                error(loc, "", "[", "array must be sized by a redeclaration or layout qualifier before being indexed with a variable");
-            else {
+            // [appgl-local] GLSL 4.60 section 4.4.2 (tessellation control outputs): the output patch vertex
+            // count sizes gl_out and every per-vertex output array of a tessellation control shader, and it is
+            // the program's: "such a declaration is not required in all tessellation control shaders". Under the
+            // relaxed rules for a desktop source, a control shader that has declared no count indexes those
+            // arrays with a variable and the link gives them the count (TIntermediate::finalCheck). Every other
+            // client and array keeps the rule.
+            const bool controlOutputSizedByProgram =
+                language == EShLangTessControl && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed &&
+                profile != EEsProfile && intermediate.getVertices() == TQualifier::layoutNotSet;
+            if (base->getAsSymbolNode() && isIoResizeArray(base->getType())) {
+                if (! controlOutputSizedByProgram)
+                    error(loc, "", "[", "array must be sized by a redeclaration or layout qualifier before being indexed with a variable");
+            } else {
                 // it is okay for a run-time sized array
                 checkRuntimeSizable(loc, *base);
             }

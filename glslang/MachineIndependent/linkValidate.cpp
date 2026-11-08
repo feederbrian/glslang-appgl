@@ -1687,10 +1687,39 @@ void TIntermediate::sharedBlockCheck(TInfoSink& infoSink)
 // Also, lock in defaults of things not set.
 // Defer adopting implicit array sizes to later, after all stages are merged.
 //
+// [appgl-local] GLSL 4.60 section 4.4.2 (tessellation control outputs): the program's output patch vertex count
+// sizes gl_out and every per-vertex output array of its tessellation control shaders, and a unit that declares no
+// count leaves them unsized. Once the units are merged each such array takes the count. The symbol nodes of one
+// variable share its array sizes, so resizing any node resizes the variable in its unit. An implicit size larger
+// than the count is left to the checks that report it.
+namespace {
+class TTessControlOutputArraySizer : public TIntermTraverser {
+public:
+    explicit TTessControlOutputArraySizer(int vertexCount) : vertexCount(vertexCount) { }
+    void visitSymbol(TIntermSymbol* symbol) override
+    {
+        TType& type = symbol->getWritableType();
+        const TQualifier& qualifier = type.getQualifier();
+        if (! type.isArray() || ! type.isUnsizedArray() || qualifier.storage != EvqVaryingOut || qualifier.patch)
+            return;
+        if (type.isImplicitlySizedArray() && type.getImplicitArraySize() > vertexCount)
+            return;
+        type.changeOuterArraySize(vertexCount);
+    }
+private:
+    int vertexCount;
+};
+}
+
 void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
 {
     if (getTreeRoot() == nullptr)
         return;
+
+    if (language == EShLangTessControl && vertices != TQualifier::layoutNotSet) {
+        TTessControlOutputArraySizer sizer(vertices);
+        getTreeRoot()->traverse(&sizer);
+    }
 
     if (numEntryPoints < 1) {
         if (getSource() == EShSourceGlsl)
