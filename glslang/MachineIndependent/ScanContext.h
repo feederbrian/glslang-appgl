@@ -73,6 +73,7 @@ protected:
     int nonreservedKeyword(int esVersion, int nonEsVersion);
     int precisionKeyword();
     int matNxM();
+    bool relaxedDeclared110Name();  // [appgl-local]
     int dMat();
     int firstGenerationImage(bool inEs310);
     int secondGenerationImage();
