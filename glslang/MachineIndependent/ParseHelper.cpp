@@ -9361,6 +9361,15 @@ static bool storageCanHaveLayoutInBlock(const enum TStorageQualifier storage)
 // if there are blocks, atomic counters, variables, etc.
 void TParseContext::layoutQualifierCheck(const TSourceLoc& loc, const TQualifier& qualifier)
 {
+    // [appgl-local] A layout qualifier goes with an interface qualifier (GLSL 1.50 section 4.3.8: "layout-
+    // qualifier interface-qualifier declaration", the interface qualifiers of section 4.3.7 being in, out and
+    // uniform; buffer from 4.30); GL_ARB_explicit_attrib_location gives the location qualifier to input and
+    // output declarations. Under the relaxed rules that compile desktop OpenGL GLSL a declaration made with
+    // the deprecated attribute or varying keyword takes none.
+    if (qualifier.deprecatedStorage && qualifier.hasLayout() && ! isEsProfile() &&
+        spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed)
+        error(loc, "a layout qualifier applies to in, out, uniform and buffer declarations, not to attribute or varying",
+              "layout", "");
     if (qualifier.storage == EvqShared && qualifier.hasLayout()) {
         if (spvVersion.spv > 0 && spvVersion.spv < EShTargetSpv_1_4) {
             error(loc, "shared block requires at least SPIR-V 1.4", "shared block", "");
