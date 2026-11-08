@@ -8802,7 +8802,10 @@ const TFunction* TParseContext::findFunction(const TSourceLoc& loc, const TFunct
                    : ((extensionTurnedOn(E_GL_EXT_shader_implicit_conversions) && version >= 310)
                       ? findFunction120(loc, call, builtIn)
                       : findFunctionExact(loc, call, builtIn));
-    else if (version < 120)
+    // [appgl-local] GLSL 1.10 section 6.1: a call takes the exact match of its signature ("No promotion or
+    // demotion of the return type or input argument types is done"), also for a desktop source declared at
+    // 1.10 that the client compiles at a later version under the relaxed rules.
+    else if (version < 120 || intermediate.relaxedDeclaredVersion() == 110)
         function = findFunctionExact(loc, call, builtIn);
     else if (version < 400) {
         bool needfindFunction400 = extensionTurnedOn(E_GL_ARB_gpu_shader_fp64)

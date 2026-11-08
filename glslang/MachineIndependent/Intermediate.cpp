@@ -1472,7 +1472,10 @@ bool TIntermediate::isFPIntegralConversion(TBasicType from, TBasicType to) const
 //
 bool TIntermediate::canImplicitlyPromote(TBasicType from, TBasicType to, TOperator op) const
 {
-    if ((isEsProfile() && version < 310 ) || version == 110)
+    // [appgl-local] GLSL 1.10, the introduction of chapter 4: "There are no implicit conversions between
+    // types." A desktop source declared at 1.10 that the client compiles at a later version under the
+    // relaxed rules keeps it.
+    if ((isEsProfile() && version < 310 ) || version == 110 || relaxedDeclaredVersion() == 110)
         return false;
 
     if (from == to)
@@ -1823,7 +1826,7 @@ std::tuple<TBasicType, TBasicType> TIntermediate::getConversionDestinationType(T
 
     if ((isEsProfile() && 
         (version < 310 || !numericFeatures.contains(TNumericFeatures::shader_implicit_conversions))) || 
-        version == 110)
+        version == 110 || relaxedDeclaredVersion() == 110)  // [appgl-local] as canImplicitlyPromote
         return std::make_tuple(res0, res1);
 
     if (getSource() == EShSourceHlsl) {
