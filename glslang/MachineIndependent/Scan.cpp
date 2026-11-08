@@ -2226,8 +2226,25 @@ int TScanContext::nonreservedKeyword(int esVersion, int nonEsVersion)
     return keyword;
 }
 
+// [appgl-local] GLSL 1.10 leaves lowp, mediump, highp, precision and the non-square matrix type names to the
+// shader as names (section 3.6 lists none of them among its keywords or reserved words); later versions make
+// them keywords. In a desktop source declared at 1.10 that the client compiles at a later version under the
+// relaxed rules, such a word is a name where 1.10 reads it as one: right after a type (a declarator) or where it
+// names a variable in scope. Elsewhere it keeps its later meaning.
+bool TScanContext::relaxedDeclared110Name()
+{
+    if (parseContext.intermediate.relaxedDeclaredVersion() != 110 || field)
+        return false;
+    if (afterType && angleBracketDepth == 0 && squareBracketDepth == 0 && parenDepth == 0)
+        return true;
+    const TSymbol* symbol = parseContext.symbolTable.find(TString(tokenText));
+    return symbol != nullptr && symbol->getAsVariable() != nullptr && ! symbol->getAsVariable()->isUserType();
+}
+
 int TScanContext::precisionKeyword()
 {
+    if (relaxedDeclared110Name())
+        return identifierOrType();  // [appgl-local] a name at a declared 1.10
     if (parseContext.isEsProfile() || parseContext.version >= 130)
         return keyword;
 
@@ -2239,6 +2256,8 @@ int TScanContext::precisionKeyword()
 
 int TScanContext::matNxM()
 {
+    if (relaxedDeclared110Name())
+        return identifierOrType();  // [appgl-local] a name at a declared 1.10
     afterType = true;
 
     if (parseContext.version > 110)
