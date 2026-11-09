@@ -6789,7 +6789,25 @@ void TParseContext::checkRuntimeSizable(const TSourceLoc& loc, const TIntermType
     if (base.getBasicType() == EbtSampler || base.getBasicType() == EbtAccStruct || base.getBasicType() == EbtRayQuery ||
         base.getBasicType() == EbtHitObjectNV || (base.getBasicType() == EbtBlock && base.getType().getQualifier().isUniformOrBuffer()))
         requireExtensions(loc, 1, &E_GL_EXT_nonuniform_qualifier, "variable index");
-    else
+    else if (! isEsProfile() && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed &&
+             base.getType().getQualifier().storage == EvqBuffer && base.getAsBinaryNode() != nullptr &&
+             base.getAsBinaryNode()->getOp() == EOpIndexDirectStruct &&
+             ! base.getAsBinaryNode()->getLeft()->isReference() &&
+             base.getAsBinaryNode()->getLeft()->getType().isStruct() &&
+             base.getAsBinaryNode()->getRight()->getAsConstantUnion() != nullptr) {
+        // [appgl-local] "Except for the last declared member of a shader storage block ..., the size of an array
+        // must be declared (explicitly sized) before it is indexed with anything other than a constant integral
+        // expression" (GLSL 4.60 section 4.1.9). Under the relaxed rules that compile desktop OpenGL GLSL a member
+        // of a shader storage block other than the last gets its own message, naming the member, so that the
+        // runtime can report the refusal when the program is linked: the member's size is the program's to give.
+        const TIntermBinary* member = base.getAsBinaryNode();
+        const TTypeList* fields = member->getLeft()->getType().getStruct();
+        const int index = member->getRight()->getAsConstantUnion()->getConstArray()[0].getIConst();
+        const TString name = (fields != nullptr && index >= 0 && index < (int)fields->size())
+            ? (*fields)[index].type->getFieldName() : TString("[");
+        error(loc, "a shader storage block member other than the last is indexed with a variable before it is sized",
+              name.c_str(), "");
+    } else
         error(loc, "", "[", "array must be redeclared with a size before being indexed with a variable");
 }
 
