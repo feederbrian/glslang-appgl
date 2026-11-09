@@ -5416,7 +5416,13 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
         switch (language) {
         case EShLangVertex:
             if (publicType.basicType == EbtStruct) {
-                error(loc, "cannot be a structure", GetStorageQualifierString(qualifier.storage), "");
+                // [appgl-local] "The optional qualifier only applies to any declarators, and is not part of the type
+                // being defined for name" (GLSL 1.10 section 4.1.8; the same in every later version): a structure
+                // defined with a vertex input qualifier and no declarator declares the type alone. Under the
+                // relaxed rules that compile desktop OpenGL GLSL the check that a vertex input is not a structure
+                // is made for each declarator instead (declareVariable).
+                if (! (! isEsProfile() && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed))
+                    error(loc, "cannot be a structure", GetStorageQualifierString(qualifier.storage), "");
                 return;
             }
             if (publicType.arraySizes) {
@@ -10205,6 +10211,14 @@ TIntermTyped* TParseContext::vkRelaxedRemapDotDereference(const TSourceLoc& loc,
 TIntermNode* TParseContext::declareVariable(const TSourceLoc& loc, TString& identifier, const TPublicType& publicType,
     TArraySizes* arraySizes, TIntermTyped* initializer)
 {
+    // [appgl-local] A vertex shader input is not a structure (GLSL 1.10 section 4.3.4 "Attribute", and section
+    // 4.3.4 of every later version for inputs): under the relaxed rules that compile desktop OpenGL GLSL the check
+    // is made here, for each declarator, since the qualifier of a structure definition applies to its declarators.
+    if (publicType.basicType == EbtStruct && publicType.qualifier.storage == EvqVaryingIn &&
+        language == EShLangVertex && symbolTable.atGlobalLevel() && ! isEsProfile() &&
+        spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed)
+        error(loc, "cannot be a structure", GetStorageQualifierString(publicType.qualifier.storage), "");
+
     // Make a fresh type that combines the characteristics from the individual
     // identifier syntax and the declaration-type syntax.
     TType type(publicType);
