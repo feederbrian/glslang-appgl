@@ -84,6 +84,7 @@ NVIDIA HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -351,7 +352,12 @@ int TPpContext::lFloatConst(int len, int ch, TPpToken* ppToken)
             if (!negativeExponent && exponent + numWholeNumberDigits > 300)
                 ppToken->i64val = 0x7ff0000000000000; // +Infinity
             // Assume failure combined with a small exponent was overflow.
-            if (negativeExponent && exponent + numWholeNumberDigits > 300)
+            // [appgl-local] A C library may report a subnormal result as a
+            // range error while the stream still stores the converted value;
+            // such a value is kept, and only a result that underflowed to zero
+            // becomes 0.0.
+            if (negativeExponent && exponent + numWholeNumberDigits > 300 &&
+                std::fpclassify(ppToken->dval) != FP_SUBNORMAL)
                 ppToken->dval = 0.0;
             // Unknown reason for failure. Theory is that either
             //  - the 0.0 is still there, or
