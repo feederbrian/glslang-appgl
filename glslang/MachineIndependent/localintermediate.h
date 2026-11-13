@@ -501,6 +501,18 @@ public:
     bool isAppGLAdvertisedUnknownExtension(const char* extension) const {
         return appglAdvertisedUnknownExtensions.count(extension) != 0;
     }
+    // [appgl-local] A unit that enables GL_ARB_bindless_texture under the relaxed rules that compile desktop OpenGL
+    // GLSL (the parser honours the directive there only while the runtime advertises the name): its sampler and
+    // image values are 64-bit handles.
+    bool appglBindlessUnit() const {
+        return spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && profile != EEsProfile &&
+               requestedExtensions.find("GL_ARB_bindless_texture") != requestedExtensions.end();
+    }
+    // [appgl-local] The layout qualifiers a unit declares at global scope on `uniform` (GL_ARB_bindless_texture
+    // section 4.4.6 as it edits GLSL): bit 0 bindless_sampler, bit 1 bound_sampler, bit 2 bindless_image, bit 3
+    // bound_image; the units of a stage are merged.
+    void addAppGLBindlessGlobalLayouts(unsigned bits) { appglBindlessGlobalLayouts |= bits; }
+    unsigned getAppGLBindlessGlobalLayouts() const { return appglBindlessGlobalLayouts; }
     bool isRayTracingStage() const {
         return language >= EShLangRayGen && language <= EShLangCallableNV;
     }
@@ -1342,6 +1354,7 @@ protected:
     std::unordered_map<const TTypeList*, const TTypeList*> structSources;
     std::set<std::string> requestedExtensions;  // cumulation of all enabled or required extensions; not connected to what subset of the shader used them
     std::set<std::string> appglUnadvertisedExtensions;       // [appgl-local]
+    unsigned appglBindlessGlobalLayouts = 0;                  // [appgl-local] addAppGLBindlessGlobalLayouts
     std::set<std::string> appglAdvertisedUnknownExtensions;  // [appgl-local]
     MustBeAssigned<TBuiltInResource> resources;
     int numEntryPoints;

@@ -1293,6 +1293,20 @@ void TParseVersions::checkExtensionStage(const TSourceLoc& loc, const char * con
     }
 }
 
+// [appgl-local] GL_ARB_bindless_texture under the relaxed rules that compile desktop OpenGL GLSL: the runtime that
+// compiles with them lowers sampler and image values itself (GlslangToSpv), so the extension is honoured on that client
+// while the runtime advertises it; every other client keeps refusing it for a SPIR-V target.
+bool TParseVersions::appglBindlessClient() const
+{
+    return spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile();
+}
+
+// The extension is enabled in this unit on that client.
+bool TParseVersions::appglBindlessOn()
+{
+    return appglBindlessClient() && extensionTurnedOn(E_GL_ARB_bindless_texture);
+}
+
 // Check if extension has additional requirements
 void TParseVersions::extensionRequires(const TSourceLoc &loc, const char * const extension, const char *behaviorString)
 {
@@ -1320,6 +1334,12 @@ void TParseVersions::extensionRequires(const TSourceLoc &loc, const char * const
 
     if (spvVersion.spv != 0){
         for (auto ext : spvUnsupportedExt){
+            // [appgl-local] GL_ARB_bindless_texture is honoured on the relaxed desktop client while the runtime
+            // advertises it: the runtime lowers sampler and image values itself. A name it does not advertise is
+            // refused here as before (and again as unsupported when its behavior is recorded).
+            if (strcmp(extension, E_GL_ARB_bindless_texture) == 0 && appglBindlessClient() &&
+                ! intermediate.isAppGLUnadvertisedExtension(extension))
+                continue;
             if (strcmp(extension, ext.c_str()) == 0)
                 error(loc, "not allowed when using generating SPIR-V codes", extension, "");
         }

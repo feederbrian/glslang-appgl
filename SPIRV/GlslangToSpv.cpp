@@ -358,6 +358,14 @@ protected:
     bool linkageOnly;                  // true when visiting the set of objects in the AST present only for
                                        // establishing interface, whether or not they were statically used
     std::set<spv::Id> iOSet;           // all input/output variables from either static use or declaration of interface
+    // [appgl-local] GL_ARB_bindless_texture on the relaxed desktop client (TIntermediate::appglBindlessUnit): sampler
+    // and image values are 64-bit handles held as uvec2, and lookups index the runtime's descriptor tables
+    bool appglBindless = false;
+    std::unordered_map<std::string, spv::Id> appglBindlessTables;
+    unsigned appglBindlessNextBinding = 0;
+    bool appglIsHandle(const glslang::TType& type) const;
+    bool appglOpaqueAreHandles(const glslang::TType& type) const;
+    spv::Id appglBindlessTableElement(const glslang::TType& valueType, spv::Id handle, bool atomic);
     const glslang::TIntermediate* glslangIntermediate;
     bool nanMinMaxClamp;               // true if use NMin/NMax/NClamp instead of FMin/FMax/FClamp
     spv::Id stdBuiltins;
@@ -1534,7 +1542,8 @@ spv::StorageClass TGlslangToSpvTraverser::TranslateStorageClass(const glslang::T
             type.getQualifier().storage == glslang::EvqUniform) {
         if (type.isAtomic())
             return spv::StorageClass::AtomicCounter;
-        if (type.containsOpaque() && !glslangIntermediate->getBindlessMode()) {
+        if (type.containsOpaque() && !glslangIntermediate->getBindlessMode() &&
+            !(appglBindless && appglOpaqueAreHandles(type))) {
             if (type.getQualifier().storage == glslang::EvqResourceHeap ||
                 type.getQualifier().storage == glslang::EvqSamplerHeap)
                 return spv::StorageClass::Uniform;
@@ -1799,6 +1808,7 @@ TGlslangToSpvTraverser::TGlslangToSpvTraverser(unsigned int spvVersion,
     bool isMeshShaderExt = (glslangIntermediate->getRequestedExtensions().find(glslang::E_GL_EXT_mesh_shader) !=
                             glslangIntermediate->getRequestedExtensions().end());
     spv::ExecutionModel executionModel = TranslateExecutionModel(glslangIntermediate->getStage(), isMeshShaderExt);
+    appglBindless = glslangIntermediate->appglBindlessUnit();
 
     builder.clearAccessChain();
     builder.setSource(TranslateSourceLanguage(glslangIntermediate->getSource(), glslangIntermediate->getProfile()),
@@ -3231,6 +3241,22 @@ bool TGlslangToSpvTraverser::visitUnary(glslang::TVisit /* visit */, glslang::TI
     OpDecorations decorations = { TranslatePrecisionDecoration(node->getOperationPrecision()),
                                   TranslateNoContractionDecoration(node->getType().getQualifier()),
                                   TranslateNonUniformDecoration(node->getType().getQualifier()) };
+
+    // [appgl-local] GL_ARB_bindless_texture section 5.4.1: a sampler or image built from a uvec2 (or an ivec2) is
+    // that pair of words, and uvec2 of a sampler or image value is its pair (ParseHelper: constructBuiltIn).
+    if (! result && appglBindless) {
+        if (node->getOp() == glslang::EOpPackUint2x32 && appglIsHandle(node->getType()))
+            result = node->getOperand()->getBasicType() == glslang::EbtUint
+                         ? operand
+                         : builder.createUnaryOp(spv::Op::OpBitcast, resultType(), operand);
+        else if (node->getOp() == glslang::EOpUnpackUint2x32 && appglIsHandle(node->getOperand()->getType()))
+            result = operand;
+        if (result) {
+            builder.clearAccessChain();
+            builder.setAccessChainRValue(result);
+            return false;
+        }
+    }
 
     // it could be a conversion
     if (! result) {
@@ -5869,11 +5895,128 @@ spv::Id TGlslangToSpvTraverser::createSpvVariable(const glslang::TIntermSymbol* 
 
     std::vector<spv::Decoration> topLevelDecorations;
     glslang::TQualifier typeQualifier = node->getType().getQualifier();
-    TranslateMemoryDecoration(typeQualifier, topLevelDecorations, glslangIntermediate->usingVulkanMemoryModel());
+    // [appgl-local] a handle is a value: the image's memory qualifiers apply where it is looked up (the table)
+    if (! appglIsHandle(node->getType()))
+        TranslateMemoryDecoration(typeQualifier, topLevelDecorations, glslangIntermediate->usingVulkanMemoryModel());
     for (auto deco : topLevelDecorations) {
         builder.addDecoration(var, deco);
     }
     return var;
+}
+
+// [appgl-local] GL_ARB_bindless_texture on the relaxed desktop client: a sampler or image value of a module whose
+// unit enables the extension is its 64-bit handle (a combined sampler or an image; not a separate texture or
+// sampler, a subpass input or an attachment).
+bool TGlslangToSpvTraverser::appglIsHandle(const glslang::TType& type) const
+{
+    if (! appglBindless || type.getBasicType() != glslang::EbtSampler)
+        return false;
+    const glslang::TSampler& sampler = type.getSampler();
+    return (sampler.isCombined() || sampler.isImage()) && ! sampler.isSubpass() && ! sampler.isAttachmentEXT() &&
+           ! sampler.isTileAttachmentQCOM();
+}
+
+// Every opaque part of the type is a handle value.
+bool TGlslangToSpvTraverser::appglOpaqueAreHandles(const glslang::TType& type) const
+{
+    if (type.getBasicType() == glslang::EbtSampler)
+        return appglIsHandle(type);
+    if (type.getBasicType() == glslang::EbtStruct || type.getBasicType() == glslang::EbtBlock) {
+        for (const glslang::TTypeLoc& member : *type.getStruct()) {
+            if (member.type->containsOpaque() && ! appglOpaqueAreHandles(*member.type))
+                return false;
+        }
+        return true;
+    }
+    return ! type.isOpaque();
+}
+
+// The table element a handle value names, for a lookup of the value's type. The runtime binds one descriptor table
+// per kind of lookup: an unsized array of combined image samplers or of storage images, descriptor set 7, named
+// appgl_bt_<form> where the form is s (sampler) or i (image), the dimensionality, Array, MS, Shadow, the sampled
+// type (f, i, u), and for an image its access (rw, r, w) and an "a" when atomics are made through it. A table of an
+// image for atomics holds 32-bit integer textures (an R32F texture's integer storage: the runtime makes it so). The
+// entry is bits 0-15 of the handle's low word; every table has 65536 entries, so any value indexes inside its table,
+// and an entry the runtime has not filled is zero: nothing is read or written there.
+spv::Id TGlslangToSpvTraverser::appglBindlessTableElement(const glslang::TType& valueType, spv::Id handle, bool atomic)
+{
+    const glslang::TSampler& sampler = valueType.getSampler();
+    const glslang::TQualifier& qualifier = valueType.getQualifier();
+    glslang::TBasicType sampledType = sampler.type;
+    if (atomic && sampler.isImage() && sampledType == glslang::EbtFloat)
+        sampledType = glslang::EbtUint;
+    std::string access;
+    if (sampler.isImage()) {
+        if (atomic)
+            access = "rwa";
+        else if (qualifier.isReadOnly() && ! qualifier.isWriteOnly())
+            access = "r";
+        else if (qualifier.isWriteOnly() && ! qualifier.isReadOnly())
+            access = "w";
+        else
+            access = "rw";
+    }
+    static const char* const dims[] = { "1D", "2D", "3D", "Cube", "Rect", "Buffer", "Subpass" };
+    std::string form = std::string(sampler.isImage() ? "i" : "s") +
+                       (sampler.dim >= glslang::Esd1D && sampler.dim <= glslang::EsdSubpass ? dims[sampler.dim - glslang::Esd1D] : "X") +
+                       (sampler.isArrayed() ? "Array" : "") + (sampler.isMultiSample() ? "MS" : "") +
+                       (sampler.isShadow() ? "Shadow" : "") + "_" +
+                       (sampledType == glslang::EbtInt ? "i" : sampledType == glslang::EbtUint ? "u" : "f") +
+                       (access.empty() ? "" : "_" + access);
+    spv::Id elementType;
+    {
+        spv::Id componentType = sampledType == glslang::EbtInt ? builder.makeIntType(32)
+                              : sampledType == glslang::EbtUint ? builder.makeUintType(32)
+                                                                 : builder.makeFloatType(32);
+        const spv::ImageFormat format = ! atomic ? spv::ImageFormat::Unknown
+                                      : sampledType == glslang::EbtInt ? spv::ImageFormat::R32i : spv::ImageFormat::R32ui;
+        spv::Id imageType = builder.makeImageType(componentType, TranslateDimensionality(sampler), sampler.isShadow(),
+                                                  sampler.isArrayed(), sampler.isMultiSample(),
+                                                  sampler.isImageClass() ? 2 : 1, format, "");
+        elementType = sampler.isCombined() ? builder.makeSampledImageType(imageType, "") : imageType;
+    }
+    spv::Id table;
+    auto found = appglBindlessTables.find(form);
+    if (found != appglBindlessTables.end()) {
+        table = found->second;
+    } else {
+        builder.addIncorporatedExtension("SPV_EXT_descriptor_indexing", spv::Spv_1_5);
+        builder.addCapability(spv::Capability::RuntimeDescriptorArrayEXT);
+        builder.addCapability(spv::Capability::ShaderNonUniformEXT);
+        if (sampler.isImage()) {
+            builder.addCapability(spv::Capability::StorageImageArrayNonUniformIndexingEXT);
+            if (! atomic) {
+                builder.addCapability(spv::Capability::StorageImageReadWithoutFormat);
+                builder.addCapability(spv::Capability::StorageImageWriteWithoutFormat);
+            }
+        } else {
+            builder.addCapability(spv::Capability::SampledImageArrayNonUniformIndexingEXT);
+        }
+        const std::string name = "appgl_bt_" + form;
+        table = builder.createVariable(spv::NoPrecision, spv::StorageClass::UniformConstant,
+                                       builder.makeRuntimeArray(elementType), name.c_str());
+        builder.addDecoration(table, spv::Decoration::DescriptorSet, 7);
+        builder.addDecoration(table, spv::Decoration::Binding, (int)appglBindlessNextBinding++);
+        if (access == "r")
+            builder.addDecoration(table, spv::Decoration::NonWritable);
+        else if (access == "w")
+            builder.addDecoration(table, spv::Decoration::NonReadable);
+        if (glslangIntermediate->getSpv().spv >= glslang::EShTargetSpv_1_4)
+            iOSet.insert(table);
+        appglBindlessTables[form] = table;
+    }
+    spv::Id uintType = builder.makeUintType(32);
+    spv::Id entry = builder.createBinOp(spv::Op::OpBitwiseAnd, uintType,
+                                        builder.createCompositeExtract(handle, uintType, 0),
+                                        builder.makeUintConstant(0xFFFFu));
+    builder.addDecoration(entry, spv::Decoration::NonUniformEXT);
+    // the access chain's result type is the element's pointer (Builder::createAccessChain types its result from the
+    // builder's current access chain, which is the handle's)
+    spv::Id element = builder.createOp(spv::Op::OpAccessChain,
+                                       builder.makePointer(spv::StorageClass::UniformConstant, elementType),
+                                       std::vector<spv::Id>{ table, entry });
+    builder.addDecoration(element, spv::Decoration::NonUniformEXT);
+    return element;
 }
 
 // Return type Id of the sampled type.
@@ -6245,6 +6388,12 @@ spv::Id TGlslangToSpvTraverser::convertGlslangToSpvType(const glslang::TType& ty
         {
             const glslang::TSampler& sampler = type.getSampler();
             std::string debugName;
+
+            // [appgl-local] GL_ARB_bindless_texture: the value's 64-bit handle, the low word in x (section 5.4.1)
+            if (appglIsHandle(type)) {
+                spvType = builder.makeVectorType(builder.makeUintType(32), 2);
+                break;
+            }
 
             if (sampler.isPureSampler()) {
                 if (options.emitNonSemanticShaderDebugInfo) {
@@ -7344,7 +7493,7 @@ void TGlslangToSpvTraverser::decorateStructType(const glslang::TType& type,
         builder.addMemberDecoration(spvType, member, TranslateInvariantDecoration(memberQualifier));
 
         if (type.getBasicType() == glslang::EbtBlock &&
-            qualifier.storage == glslang::EvqBuffer) {
+            qualifier.storage == glslang::EvqBuffer && ! appglIsHandle(glslangMember)) {
             // Add memory decorations only to top-level members of shader storage block
             std::vector<spv::Decoration> memory;
             TranslateMemoryDecoration(memberQualifier, memory, glslangIntermediate->usingVulkanMemoryModel());
@@ -7903,7 +8052,8 @@ bool TGlslangToSpvTraverser::originalParam(glslang::TStorageQualifier qualifier,
         return true;
     if (glslangIntermediate->getSource() == glslang::EShSourceHlsl)
         return paramType.getBasicType() == glslang::EbtBlock;
-    return (paramType.containsOpaque() && !glslangIntermediate->getBindlessMode()) ||       // sampler, etc.
+    return (paramType.containsOpaque() && !glslangIntermediate->getBindlessMode() &&
+            !(appglBindless && appglOpaqueAreHandles(paramType))) ||                         // sampler, etc.
            paramType.getQualifier().isSpirvByReference() ||                                    // spirv_by_reference
            (paramType.getBasicType() == glslang::EbtBlock && qualifier == glslang::EvqBuffer); // SSBO
 }
@@ -7916,7 +8066,8 @@ void TGlslangToSpvTraverser::makeFunctions(const glslang::TIntermSequence& glslF
         spv::Decoration paramPrecision = TranslatePrecisionDecoration(type);
         if (paramPrecision != spv::NoPrecision)
             decorations.push_back(paramPrecision);
-        TranslateMemoryDecoration(type.getQualifier(), decorations, useVulkanMemoryModel);
+        if (! appglIsHandle(type))  // [appgl-local] a handle is a value
+            TranslateMemoryDecoration(type.getQualifier(), decorations, useVulkanMemoryModel);
         if (type.isReference()) {
             // Original and non-writable params pass the pointer directly and
             // use restrict/aliased, others are stored to a pointer in Function
@@ -8222,6 +8373,25 @@ void TGlslangToSpvTraverser::translateArguments(const glslang::TIntermAggregate&
             break;
         }
 
+        // [appgl-local] GL_ARB_bindless_texture: the sampler or image operand of a built-in is a handle value; the
+        // built-in takes the resource the handle's table entry names (an atomic, the element's pointer)
+        if (i == 0 && (node.isTexture() || node.isImage()) &&
+            appglIsHandle(glslangArguments[0]->getAsTyped()->getType())) {
+            const glslang::TType& valueType = glslangArguments[0]->getAsTyped()->getType();
+            spv::Id handle = accessChainLoad(valueType);
+            spv::Id element = appglBindlessTableElement(valueType, handle, lvalue);
+            if (lvalue) {
+                arguments.push_back(element);
+                lvalueCoherentFlags = spv::Builder::AccessChain::CoherentFlags();
+                lvalueCoherentFlags |= TranslateCoherent(valueType);
+            } else {
+                spv::Id resource = builder.createLoad(element, spv::NoPrecision);
+                builder.addDecoration(resource, spv::Decoration::NonUniformEXT);
+                arguments.push_back(resource);
+            }
+            continue;
+        }
+
         if (lvalue) {
             spv::Id lvalue_id = builder.accessChainGetLValue();
             arguments.push_back(lvalue_id);
@@ -8246,6 +8416,15 @@ void TGlslangToSpvTraverser::translateArguments(glslang::TIntermUnary& node, std
 {
     builder.clearAccessChain();
     node.getOperand()->traverse(this);
+    // [appgl-local] GL_ARB_bindless_texture: a query through a handle value reads the table's resource
+    if ((node.isTexture() || node.isImage()) && appglIsHandle(node.getOperand()->getType())) {
+        spv::Id handle = accessChainLoad(node.getOperand()->getType());
+        spv::Id resource =
+            builder.createLoad(appglBindlessTableElement(node.getOperand()->getType(), handle, false), spv::NoPrecision);
+        builder.addDecoration(resource, spv::Decoration::NonUniformEXT);
+        arguments.push_back(resource);
+        return;
+    }
     arguments.push_back(accessChainLoad(node.getOperand()->getType()));
 }
 
@@ -8541,6 +8720,25 @@ spv::Id TGlslangToSpvTraverser::createImageTextureFunctionCall(glslang::TIntermO
 
             spv::Id resultTypeId;
             glslang::TBasicType typeProxy = node->getBasicType();
+            // [appgl-local] GL_ARB_bindless_texture: a table image for atomics holds a 32-bit integer texture
+            // (Metal's texture atomics take 32-bit integer textures only); an atomic on a floating-point image
+            // value operates on the texel's bits, its operands and result reinterpreted (appglBindlessTableElement)
+            if (appglIsHandle(imageType) && imageType.getSampler().type == glslang::EbtFloat &&
+                node->getOp() != glslang::EOpImageAtomicStore) {
+                spv::Id uintType = builder.makeUintType(32);
+                spv::Id floatType = builder.makeFloatType(32);
+                spv::Id pointer = builder.createOp(spv::Op::OpImageTexelPointer,
+                                                   builder.makePointer(spv::StorageClass::Image, uintType), operands);
+                builder.addDecoration(pointer, spv::Decoration::NonUniformEXT);
+                std::vector<spv::Id> uintOperands;
+                uintOperands.push_back(pointer);
+                for (; opIt != arguments.end(); ++opIt)
+                    uintOperands.push_back(builder.createUnaryOp(spv::Op::OpBitcast, uintType, *opIt));
+                spv::Id result = createAtomicOperation(node->getOp(), precision, uintType, uintOperands,
+                                                       glslang::EbtUint, lvalueCoherentFlags,
+                                                       glslang::TType(glslang::EbtUint));
+                return builder.createUnaryOp(spv::Op::OpBitcast, floatType, result);
+            }
             // imageAtomicStore has a void return type so base the pointer type on
             // the type of the value operand.
             if (node->getOp() == glslang::EOpImageAtomicStore) {
@@ -12575,7 +12773,8 @@ spv::Id TGlslangToSpvTraverser::getSymbolId(const glslang::TIntermSymbol* symbol
     }
 
     // Subgroup builtins which have input storage class are volatile for ray tracing stages.
-    if (symbol->getType().isImage() || symbol->getQualifier().isPipeInput()) {
+    if ((symbol->getType().isImage() || symbol->getQualifier().isPipeInput()) &&
+        ! appglIsHandle(symbol->getType())) {  // [appgl-local] a handle is a value
         std::vector<spv::Decoration> memory;
         TranslateMemoryDecoration(symbol->getType().getQualifier(), memory,
             glslangIntermediate->usingVulkanMemoryModel());

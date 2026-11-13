@@ -751,7 +751,9 @@ TIntermTyped* TParseContext::handleBracketDereference(const TSourceLoc& loc, TIn
         // expressions"). Under the relaxed Vulkan rules the client may compile a desktop source at a later version
         // than the one it declares; when the client hands over the declared version (setSourceVersion, 0 when
         // unknown), that version decides whether the rule applies.
-        else if (base->getBasicType() == EbtSampler &&
+        // [appgl-local] GL_ARB_bindless_texture section 4.1.7 as it edits GLSL: "Samplers aggregated into arrays
+        // within a shader (using square brackets []) can be indexed with arbitrary integer expressions."
+        else if (base->getBasicType() == EbtSampler && ! appglBindlessOn() &&
                  (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && profile != EEsProfile &&
                           intermediate.getSourceVersion() != 0
                       ? intermediate.getSourceVersion()
@@ -5998,6 +6000,14 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
         }
     }
 
+    // [appgl-local] GL_ARB_bindless_texture section 4.3.4 as it edits GLSL: "Fragment shader inputs that are ...
+    // any sampler or image type must be qualified with the interpolation qualifier flat".
+    if (appglBindlessOn() && qualifier.storage == EvqVaryingIn && language == EShLangFragment && ! qualifier.flat &&
+        (publicType.basicType == EbtSampler ||
+         (publicType.userDef != nullptr && publicType.userDef->containsBasicType(EbtSampler))))
+        error(loc, "must be qualified as flat", TType::getBasicString(publicType.basicType),
+              "%s", GetStorageQualifierString(qualifier.storage));
+
     if (qualifier.isPatch() && qualifier.isInterpolation())
         error(loc, "cannot use interpolation qualifiers with patch", "patch", "");
 
@@ -6035,7 +6045,11 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
                 const int Num_float64_attrib = sizeof(float64_attrib) / sizeof(float64_attrib[0]);
                 profileRequires(loc, ~EEsProfile, 410, Num_float64_attrib, float64_attrib, "vertex-shader `double` type input");
 			}
-            if (qualifier.isAuxiliary() || qualifier.isInterpolation() || qualifier.isMemory() || qualifier.invariant)
+            // [appgl-local] GL_ARB_bindless_texture section 4.3.4 as it edits GLSL: a vertex input can be of an
+            // image type, and an image variable takes the memory qualifiers (GLSL 4.60 section 4.10).
+            if (qualifier.isAuxiliary() || qualifier.isInterpolation() || qualifier.invariant ||
+                (qualifier.isMemory() && ! (appglBindlessOn() && publicType.basicType == EbtSampler &&
+                                            publicType.sampler.isImage())))
                 error(loc, "vertex input cannot be further qualified", "", "");
             break;
         case EShLangFragment:
@@ -6089,6 +6103,10 @@ void TParseContext::globalQualifierTypeCheck(const TSourceLoc& loc, const TQuali
                 error(loc, "can't use interpolation qualifier on a fragment output", "flat/smooth/noperspective", "");
             if (publicType.basicType == EbtDouble || publicType.basicType == EbtInt64 || publicType.basicType == EbtUint64)
                 error(loc, "cannot contain a double, int64, or uint64", GetStorageQualifierString(qualifier.storage), "");
+            // [appgl-local] GL_ARB_bindless_texture section 4.3.6 as it edits GLSL: "samplers and images are not
+            // allowed as fragment shader outputs".
+            if (appglBindlessOn() && publicType.basicType == EbtSampler)
+                error(loc, "cannot be a sampler or image", GetStorageQualifierString(qualifier.storage), "");
         break;
 
         case EShLangCompute:
@@ -6333,10 +6351,16 @@ void TParseContext::precisionQualifierCheck(const TSourceLoc& loc, TBasicType ba
 
 void TParseContext::parameterTypeCheck(const TSourceLoc& loc, TStorageQualifier qualifier, const TType& type)
 {
+    // [appgl-local] GL_ARB_bindless_texture section 4.1.7 as it edits GLSL: samplers (and images, section 4.1.X)
+    // "can be used as l-values, so can be assigned into and used as "out" and "inout" function parameters", in every
+    // unit that enables the extension, wherever the parameter comes in the source.
     // getBindlessMode() is only set once a bindless construct has been parsed, so it is
     // still false for a function declared above the first one. Ask the extension instead.
-    const bool bindlessHandle =
-        type.getBasicType() == EbtSampler && intermediate.IsRequestedExtension(E_GL_ARB_bindless_texture);
+    const bool bindlessHandle = appglBindlessClient()
+        ? (intermediate.getBindlessMode() ||
+           (appglBindlessOn() && type.getBasicType() == EbtSampler &&
+            (type.getSampler().isCombined() || type.getSampler().isImage())))
+        : (type.getBasicType() == EbtSampler && intermediate.IsRequestedExtension(E_GL_ARB_bindless_texture));
     if ((qualifier == EvqOut || qualifier == EvqInOut) && type.isOpaque() && !bindlessHandle)
         error(loc, "samplers and atomic_uints cannot be output parameters", type.getBasicTypeString().c_str(), "");
     // [appgl-local] An out or inout argument is an l-value copied back to the caller when the function returns
@@ -6355,6 +6379,26 @@ void TParseContext::parameterTypeCheck(const TSourceLoc& loc, TStorageQualifier 
         requireInt16Arithmetic(loc, type.getBasicTypeString().c_str(), "(u)int16 types can only be in uniform block or buffer storage");
     if (!parsingBuiltins && type.contains8BitInt())
         requireInt8Arithmetic(loc, type.getBasicTypeString().c_str(), "(u)int8 types can only be in uniform block or buffer storage");
+}
+
+// [appgl-local] GL_ARB_bindless_texture: every opaque part of the type is a sampler or an image (arrays and
+// structures of them included), the kinds the runtime carries as 64-bit handles in a unit that enables the
+// extension; an atomic counter or any other opaque type is not.
+bool TParseContext::appglOpaqueAreHandles(const TType& type) const
+{
+    if (type.getBasicType() == EbtSampler) {
+        const TSampler& sampler = type.getSampler();
+        return (sampler.isCombined() || sampler.isImage()) && ! sampler.isSubpass() && ! sampler.isAttachmentEXT() &&
+               ! sampler.isTileAttachmentQCOM();
+    }
+    if (type.getBasicType() == EbtStruct || type.getBasicType() == EbtBlock) {
+        for (const TTypeLoc& member : *type.getStruct()) {
+            if (member.type->containsOpaque() && ! appglOpaqueAreHandles(*member.type))
+                return false;
+        }
+        return true;
+    }
+    return ! type.isOpaque();
 }
 
 bool TParseContext::containsFieldWithBasicType(const TType& type, TBasicType basicType)
@@ -7966,22 +8010,34 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
         requireExtensions(loc, 1, &E_GL_ARB_bindless_texture, "bindless_sampler");
         publicType.qualifier.layoutBindlessSampler = true;
         intermediate.setBindlessTextureMode(currentCaller, AstRefTypeLayout);
+        if (appglBindlessOn())
+            publicType.qualifier.appglLayoutBindlessNamed = true;
         return;
     }
     if (id == "bindless_image") {
         requireExtensions(loc, 1, &E_GL_ARB_bindless_texture, "bindless_image");
         publicType.qualifier.layoutBindlessImage = true;
         intermediate.setBindlessImageMode(currentCaller, AstRefTypeLayout);
+        if (appglBindlessOn())
+            publicType.qualifier.appglLayoutBindlessNamed = true;
         return;
     }
     if (id == "bound_sampler") {
         requireExtensions(loc, 1, &E_GL_ARB_bindless_texture, "bound_sampler");
         publicType.qualifier.layoutBindlessSampler = false;
+        if (appglBindlessOn()) {
+            publicType.qualifier.appglLayoutBindlessNamed = true;
+            publicType.qualifier.appglLayoutBoundSampler = true;
+        }
         return;
     }
     if (id == "bound_image") {
         requireExtensions(loc, 1, &E_GL_ARB_bindless_texture, "bound_image");
         publicType.qualifier.layoutBindlessImage = false;
+        if (appglBindlessOn()) {
+            publicType.qualifier.appglLayoutBindlessNamed = true;
+            publicType.qualifier.appglLayoutBoundImage = true;
+        }
         return;
     }
     if (language == EShLangGeometry || language == EShLangTessEvaluation || language == EShLangMesh) {
@@ -8868,6 +8924,12 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
             dst.layoutBindlessSampler = true;
         if (src.layoutBindlessImage)
             dst.layoutBindlessImage = true;
+        if (src.appglLayoutBindlessNamed)
+            dst.appglLayoutBindlessNamed = true;
+        if (src.appglLayoutBoundSampler)
+            dst.appglLayoutBoundSampler = true;
+        if (src.appglLayoutBoundImage)
+            dst.appglLayoutBoundImage = true;
         if (src.pervertexNV)
             dst.pervertexNV = true;
         if (src.pervertexEXT)
@@ -9072,6 +9134,24 @@ void TParseContext::layoutTypeCheck(const TSourceLoc& loc, const TType& type)
 
     // first, intra-layout qualifier-only error checking
     layoutQualifierCheck(loc, qualifier);
+
+    // [appgl-local] GL_ARB_bindless_texture section 4.4.6 as it edits GLSL: "If these layout qualifiers are applied
+    // to other types of default block uniforms, or variables with non-uniform storage, a compile-time error will be
+    // generated." bindless_sampler and bound_sampler belong to sampler uniforms, bindless_image and bound_image to
+    // image uniforms (arrays of them included). Only a declaration that names one is checked: the front end sets
+    // the bindless forms itself on the sampler and image members of a block, and through a structure type the
+    // block shares, on that structure's members wherever they are declared.
+    if (appglBindlessOn() && qualifier.appglLayoutBindlessNamed && type.getBasicType() != EbtBlock) {
+        const bool samplerForm = qualifier.layoutBindlessSampler || qualifier.appglLayoutBoundSampler;
+        const bool imageForm = qualifier.layoutBindlessImage || qualifier.appglLayoutBoundImage;
+        if ((samplerForm || imageForm) && qualifier.storage != EvqUniform)
+            error(loc, "can only be used on a uniform declaration",
+                  samplerForm ? "bindless_sampler or bound_sampler" : "bindless_image or bound_image", "");
+        else if (samplerForm && ! (type.getBasicType() == EbtSampler && type.getSampler().isCombined()))
+            error(loc, "can only be used on a uniform of a sampler type", "bindless_sampler or bound_sampler", "");
+        else if (imageForm && ! (type.getBasicType() == EbtSampler && type.getSampler().isImage()))
+            error(loc, "can only be used on a uniform of an image type", "bindless_image or bound_image", "");
+    }
 
     // now, error checking combining type and qualifier
 
@@ -10462,10 +10542,21 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
 {
     vkRelaxedRemapUniformMembers(loc, publicType, type, identifier);
 
+    // [appgl-local] GL_ARB_bindless_texture: in a unit that enables the extension a sampler or image uniform of the
+    // default block holds a 64-bit value, a handle or a reference to a texture image unit or image unit (section
+    // 2.14.6 as the extension edits it), so it is a member of the default uniform block like any other value (an
+    // array of them and a structure holding them too). Its binding qualifier names the unit the GL gives it at
+    // link (section "Interactions with GLSL 4.20"); a member has no binding of its own.
+    const bool handleUniform = appglBindlessOn() && type.containsSampler() && appglOpaqueAreHandles(type);
     if (parsingBuiltins || symbolTable.atBuiltInLevel() || !symbolTable.atGlobalLevel() ||
         type.getQualifier().storage != EvqUniform ||
-        !(type.containsNonOpaque() || type.getBasicType() == EbtAtomicUint || (type.containsSampler() && type.isStruct()))) {
+        !(type.containsNonOpaque() || type.getBasicType() == EbtAtomicUint || (type.containsSampler() && type.isStruct()) ||
+          handleUniform)) {
         return false;
+    }
+    if (handleUniform) {
+        type.getQualifier().layoutBinding = TQualifier::layoutNotSet;
+        updateBindlessQualifier(type);
     }
 
     if (type.getQualifier().hasLocation()) {
@@ -10686,6 +10777,9 @@ void TParseContext::vkRelaxedRemapUniformMembers(const TSourceLoc& loc, const TP
 {
     if (!type.isStruct() || !type.containsOpaque())
         return;
+    // [appgl-local] GL_ARB_bindless_texture: the structure goes to the default uniform block with its handles
+    if (appglBindlessOn() && appglOpaqueAreHandles(type))
+        return;
 
     std::vector<int> dims;
     ForEachOpaqueLeaf(type, identifier, identifier, dims,
@@ -10862,6 +10956,9 @@ void TParseContext::vkRelaxedRemapFunctionParameter(TFunction* function, TParame
 
     if (!param.type->isStruct() || !param.type->containsOpaque())
         return;
+    // [appgl-local] GL_ARB_bindless_texture: a structure of sampler and image values is passed whole
+    if (appglBindlessOn() && appglOpaqueAreHandles(*param.type))
+        return;
 
     TString fieldName = param.name
         ? *param.name
@@ -10939,6 +11036,15 @@ struct AccessChainTraverser : public TIntermTraverser {
 
 TIntermNode* TParseContext::vkRelaxedRemapFunctionArgument(const TSourceLoc& loc, TFunction* function, TIntermTyped* intermTyped)
 {
+    // [appgl-local] In a unit that enables GL_ARB_bindless_texture a sampler or image is a value, its handle: an
+    // argument holding them (a constructor, an element, a member, a structure) is passed as written. The remapping
+    // below looks such an argument up by its spelling and, finding nothing, declares a new unbound variable.
+    if (appglBindlessOn() && appglOpaqueAreHandles(intermTyped->getType())) {
+        TParameter param = { 0, new TType, {} };
+        param.type->shallowCopy(intermTyped->getType());
+        function->addParameter(param);
+        return intermTyped;
+    }
     if (intermTyped->getType().isOpaque() && intermTyped->getAsSymbolNode() == nullptr) {
         TString skeleton;
         std::vector<TIntermTyped*> indices;
@@ -11055,6 +11161,9 @@ TIntermTyped* TParseContext::vkRelaxedRemapDotDereference(const TSourceLoc& loc,
     const TString& identifier)
 {
     if (!member.isOpaque())
+        return &base;
+    // [appgl-local] GL_ARB_bindless_texture: the member is a value of the structure, not a hoisted variable
+    if (appglBindlessOn() && appglOpaqueAreHandles(member))
         return &base;
 
     {
@@ -13994,6 +14103,19 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         error(loc, "cannot use offset or align qualifiers in a default qualifier declaration (declaration with no type)", "layout qualifier", "");
 
     layoutQualifierCheck(loc, qualifier);
+
+    // [appgl-local] GL_ARB_bindless_texture section 4.4.6 as it edits GLSL: the four layouts "may be specified at
+    // global scope" on `uniform`; on any other storage they are an error. The ones declared are recorded for the
+    // link, which refuses both forms of one kind (finalCheck).
+    if (appglBindlessOn()) {
+        const unsigned bits = (qualifier.layoutBindlessSampler ? 1u : 0u) | (qualifier.appglLayoutBoundSampler ? 2u : 0u) |
+                              (qualifier.layoutBindlessImage ? 4u : 0u) | (qualifier.appglLayoutBoundImage ? 8u : 0u);
+        if (bits != 0 && qualifier.storage != EvqUniform)
+            error(loc, "can only be used on a uniform declaration",
+                  (bits & 3u) != 0 ? "bindless_sampler or bound_sampler" : "bindless_image or bound_image", "");
+        else if (bits != 0)
+            intermediate.addAppGLBindlessGlobalLayouts(bits);
+    }
 
     switch (qualifier.storage) {
     case EvqUniform:
