@@ -71,6 +71,9 @@ public:
     bool forwardCompatible;      // true if errors are to be given for use of deprecated features
     EProfile profile;            // the declared profile in the shader (core by default)
     bool isEsProfile() const { return profile == EEsProfile; }
+    // [appgl-local] GL_ARB_bindless_texture under the relaxed rules that compile desktop OpenGL GLSL (Versions.cpp)
+    bool appglBindlessClient() const;
+    bool appglBindlessOn();
     void requireProfile(const TSourceLoc& loc, int profileMask, const char* featureDesc);
     void profileRequires(const TSourceLoc& loc, int profileMask, int minVersion, int numExtensions,
         const char* const extensions[], const char* featureDesc);

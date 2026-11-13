@@ -602,6 +602,12 @@ bool TIntermediate::isConversionAllowed(TOperator op, TIntermTyped* node) const
             node->getAsOperator() != nullptr && node->getAsOperator()->getOp() == EOpConstructTextureSampler)
             break;
 
+        // [appgl-local] GL_ARB_bindless_texture section 4.1.7 as it edits GLSL: "Samplers can be used as l-values,
+        // so can be assigned into" (and images likewise, section 4.1.X): the value assigned is a handle.
+        if (node->getBasicType() == EbtSampler && op == EOpAssign && appglBindlessUnit() &&
+            (node->getType().getSampler().isCombined() || node->getType().getSampler().isImage()))
+            break;
+
         // otherwise, opaque types can't even be operated on, let alone converted
         return false;
     default:
@@ -1920,6 +1926,10 @@ TOperator TIntermediate::mapTypeToConstructorOp(const TType& type) const
         break;
     case EbtSampler:
         if (type.getSampler().isCombined())
+            op = EOpConstructTextureSampler;
+        // [appgl-local] GL_ARB_bindless_texture section 5.4.1 as it edits GLSL: "any image type(uvec2)" converts a
+        // pair of 32-bit unsigned integers to an image; it is built as the sampler constructor is
+        else if (type.getSampler().isImage() && appglBindlessUnit())
             op = EOpConstructTextureSampler;
         break;
     case EbtFloat:

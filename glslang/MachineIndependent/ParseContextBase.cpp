@@ -236,6 +236,16 @@ void TParseContextBase::rValueErrorCheck(const TSourceLoc& loc, const char* op, 
     TIntermBinary* binaryNode = node->getAsBinaryNode();
     const TIntermSymbol* symNode = node->getAsSymbolNode();
 
+    // [appgl-local] GL_ARB_bindless_texture: an image is a value, its handle (section 4.1.X as it edits GLSL).
+    // Assigning it, initializing with it, constructing from it or returning it reads the handle, not the image's
+    // memory, so the writeonly rule (GLSL 4.60 section 4.10: memory accesses through a writeonly image may only
+    // write) leaves those uses alone. A built-in that reads image memory is still refused.
+    if (node->getQualifier().isWriteOnly() && node->getBasicType() == EbtSampler &&
+        node->getType().getSampler().isImage() && appglBindlessOn() &&
+        (strcmp(op, "assign") == 0 || strcmp(op, "initializer") == 0 || strcmp(op, "constructor") == 0 ||
+         strcmp(op, "return") == 0))
+        return;
+
     if (node->getQualifier().isWriteOnly()) {
         const TIntermTyped* leftMostTypeNode = TIntermediate::traverseLValueBase(node, true);
 
@@ -747,6 +757,22 @@ void TParseContextBase::finish()
     {
         TSymbol* symbol = symbolTable.find(relaxedSymbol);
         TType& type = symbol->getWritableType();
+        // [appgl-local] GL_ARB_bindless_texture: in a unit that enables the extension a structure's sampler and
+        // image members are values (handles) the structure keeps; nothing is hoisted out of it. A structure with
+        // another opaque member is still rewritten.
+        if (appglBindlessOn()) {
+            bool handlesOnly = true;
+            for (const TTypeLoc& member : *type.getStruct()) {
+                if (member.type->getBasicType() == EbtSampler) {
+                    const TSampler& sampler = member.type->getSampler();
+                    if (! (sampler.isCombined() || sampler.isImage()) || sampler.isSubpass() || sampler.isAttachmentEXT())
+                        handlesOnly = false;
+                } else if (member.type->isOpaque())
+                    handlesOnly = false;
+            }
+            if (handlesOnly)
+                continue;
+        }
         for (const TTypeLoc& typeLoc : *type.getStruct())
         {
             if (typeLoc.type->isOpaque())

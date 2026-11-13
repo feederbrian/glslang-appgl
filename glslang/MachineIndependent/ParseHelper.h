@@ -508,6 +508,7 @@ public:
     void invariantCheck(const TSourceLoc&, const TQualifier&);
     void updateStandaloneQualifierDefaults(const TSourceLoc&, const TPublicType&);
     void updateBindlessQualifier(TType& memberType);
+    bool appglOpaqueAreHandles(const TType& type) const;  // [appgl-local] GL_ARB_bindless_texture
     void wrapupSwitchSubsequence(TIntermAggregate* statements, TIntermNode* branchNode);
     TIntermNode* addSwitch(const TSourceLoc&, TIntermTyped* expression, TIntermAggregate* body);
     void statementComplete();

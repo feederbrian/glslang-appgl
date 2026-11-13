@@ -495,6 +495,8 @@ void TIntermediate::mergeCallGraphs(TInfoSink& infoSink, TIntermediate& unit)
 
 void TIntermediate::mergeModes(TInfoSink& infoSink, TIntermediate& unit)
 {
+    // [appgl-local] GL_ARB_bindless_texture section 4.4.6: the global layouts of every unit of the stage
+    appglBindlessGlobalLayouts |= unit.appglBindlessGlobalLayouts;
     if (language != unit.language)
         error(infoSink, "stages must match when linking into a single stage");
 
@@ -1712,6 +1714,13 @@ private:
 
 void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
 {
+    // [appgl-local] GL_ARB_bindless_texture section 4.4.6 as it edits GLSL: "If both bindless_sampler and
+    // bound_sampler, or bindless_image and bound_image, are declared at global scope in any compilation unit, a
+    // link-time error will be generated."
+    if ((appglBindlessGlobalLayouts & 3u) == 3u)
+        error(infoSink, "bindless_sampler and bound_sampler are both declared at global scope");
+    if ((appglBindlessGlobalLayouts & 12u) == 12u)
+        error(infoSink, "bindless_image and bound_image are both declared at global scope");
     if (getTreeRoot() == nullptr)
         return;
 

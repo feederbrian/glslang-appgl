@@ -875,6 +875,9 @@ public:
         layoutHitObjectShaderRecordEXT = false;
         layoutBindlessSampler = false;
         layoutBindlessImage = false;
+        appglLayoutBindlessNamed = false;
+        appglLayoutBoundSampler = false;
+        appglLayoutBoundImage = false;
         layoutBufferReferenceAlign = layoutBufferReferenceAlignEnd;
         layoutFormat = ElfNone;
 
@@ -996,6 +999,12 @@ public:
 
     bool layoutBindlessSampler;
     bool layoutBindlessImage;
+    // [appgl-local] GL_ARB_bindless_texture: the declaration names one of bindless_sampler, bound_sampler,
+    // bindless_image and bound_image (the front end also sets layoutBindlessSampler and layoutBindlessImage itself,
+    // on the sampler and image members of blocks), and which bound form it names
+    bool appglLayoutBindlessNamed;
+    bool appglLayoutBoundSampler;
+    bool appglLayoutBoundImage;
 
     bool layoutTileAttachmentQCOM;
 
