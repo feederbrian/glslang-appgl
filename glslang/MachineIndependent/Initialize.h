@@ -105,6 +105,8 @@ protected:
     const char* postfixes[5];
     const char* prefixes[EbtNumTypes];
     int dimMap[EsdNumDims];
+    // [appgl-local] the relaxed rules that compile desktop OpenGL GLSL (set by initialize)
+    bool appglRelaxedDesktop = false;
 };
 
 // change this back to false if depending on textual spellings of texturing calls when consuming the AST
