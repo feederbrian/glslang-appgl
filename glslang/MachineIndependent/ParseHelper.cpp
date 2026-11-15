@@ -3953,8 +3953,16 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
                 error(loc, "f16vec2/4 operation not supported on: ", fnCandidate.getName().c_str(), "");
             }
         } else if (imageType.getSampler().type == EbtFloat) {
+            // [appgl-local] Desktop OpenGL GLSL (the relaxed rules): GL_NV_shader_atomic_float adds imageAtomicAdd on a
+            // float image and, below GLSL 4.50, where it is not core, imageAtomicExchange.
+            const bool appglNvFloatImage = spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile();
             if (StartsWith(fnCandidate.getName(), "imageAtomicExchange")) {
                 // imageAtomicExchange doesn't require an extension
+                if (appglNvFloatImage && version < 450)
+                    requireExtensions(loc, 1, &E_GL_NV_shader_atomic_float, fnCandidate.getName().c_str());
+            } else if (appglNvFloatImage && StartsWith(fnCandidate.getName(), "imageAtomicAdd")) {
+                const char* const extensions[2] = { E_GL_EXT_shader_atomic_float, E_GL_NV_shader_atomic_float };
+                requireExtensions(loc, 2, extensions, fnCandidate.getName().c_str());
             } else if (StartsWith(fnCandidate.getName(), "imageAtomicAdd") ||
                        StartsWith(fnCandidate.getName(), "imageAtomicLoad") ||
                        StartsWith(fnCandidate.getName(), "imageAtomicStore")) {
@@ -4015,6 +4023,29 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
                    arg0->getType().getBasicType() == EbtFloat16 &&
                    (arg0->getType().getVectorSize() == 2 || arg0->getType().getVectorSize() == 4 )) {
             requireExtensions(loc, 1, &E_GL_NV_shader_atomic_fp16_vector, fnCandidate.getName().c_str());
+        } else if (spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                   arg0->getType().getBasicType() == EbtFloat &&
+                   (callNode.getOp() == EOpAtomicAdd || callNode.getOp() == EOpAtomicExchange ||
+                    callNode.getOp() == EOpAtomicMin || callNode.getOp() == EOpAtomicMax ||
+                    callNode.getOp() == EOpAtomicCompSwap)) {
+            // [appgl-local] Desktop OpenGL GLSL (the relaxed rules): an atomic memory function on a single-precision
+            // float requires an extension that adds it: the add GL_NV_shader_atomic_float, the exchange that one or
+            // GL_INTEL_shader_atomic_float_minmax, the min, max and compare-exchange the INTEL one. The extensions of
+            // the Vulkan client that add the add, the exchange, the min and the max keep answering for them.
+            if (callNode.getOp() == EOpAtomicAdd) {
+                const char* const extensions[2] = { E_GL_EXT_shader_atomic_float, E_GL_NV_shader_atomic_float };
+                requireExtensions(loc, 2, extensions, fnCandidate.getName().c_str());
+            } else if (callNode.getOp() == EOpAtomicExchange) {
+                const char* const extensions[3] = { E_GL_EXT_shader_atomic_float, E_GL_NV_shader_atomic_float,
+                                                    E_GL_INTEL_shader_atomic_float_minmax };
+                requireExtensions(loc, 3, extensions, fnCandidate.getName().c_str());
+            } else if (callNode.getOp() == EOpAtomicCompSwap) {
+                requireExtensions(loc, 1, &E_GL_INTEL_shader_atomic_float_minmax, fnCandidate.getName().c_str());
+            } else {
+                const char* const extensions[2] = { E_GL_EXT_shader_atomic_float2,
+                                                    E_GL_INTEL_shader_atomic_float_minmax };
+                requireExtensions(loc, 2, extensions, fnCandidate.getName().c_str());
+            }
         } else if ((callNode.getOp() == EOpAtomicAdd || callNode.getOp() == EOpAtomicExchange) &&
                    (arg0->getType().getBasicType() == EbtFloat ||
                     arg0->getType().getBasicType() == EbtDouble)) {

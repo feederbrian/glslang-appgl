@@ -621,6 +621,7 @@ TBuiltIns::~TBuiltIns()
 //
 void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvVersion)
 {
+    appglRelaxedDesktop = profile != EEsProfile && spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed;
     addTabledBuiltins(version, profile, spvVersion);
 
     //============================================================================
@@ -1617,6 +1618,42 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "void atomicStore(coherent volatile nontemporal out float16_t, float16_t, int, int, int);"
             "void atomicStore(coherent volatile nontemporal out float, float, int, int, int);"
             "void atomicStore(coherent volatile nontemporal out double, double, int, int, int);"
+            "\n");
+    }
+
+    // [appgl-local] Desktop OpenGL GLSL (the relaxed rules): GL_NV_shader_atomic_int64 adds the atomic memory
+    // functions on 64-bit integers, GL_NV_shader_atomic_float the add and exchange on a single-precision float and
+    // GL_INTEL_shader_atomic_float_minmax its min, max, exchange and compare-exchange, each to a shader that enables
+    // it, with the GLSL 4.40 forms above; they are declared below 4.40 too, where the extensions apply, and a call
+    // still requires an extension that adds it (TParseContext::builtInOpCheck). No core version has the
+    // compare-exchange on a float, so it is declared at every version.
+    if (appglRelaxedDesktop) {
+        if (version < 440) {
+            commonBuiltins.append(
+                "uint64_t atomicMin(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicMin(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicMax(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicMax(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicAnd(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicAnd(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicOr (coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicOr (coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicXor(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicXor(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicAdd(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicAdd(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicExchange(coherent volatile nontemporal inout uint64_t, uint64_t);"
+                " int64_t atomicExchange(coherent volatile nontemporal inout  int64_t,  int64_t);"
+                "uint64_t atomicCompSwap(coherent volatile nontemporal inout uint64_t, uint64_t, uint64_t);"
+                " int64_t atomicCompSwap(coherent volatile nontemporal inout  int64_t,  int64_t,  int64_t);"
+                "   float atomicAdd(coherent volatile nontemporal inout float, float);"
+                "   float atomicExchange(coherent volatile nontemporal inout float, float);"
+                "   float atomicMin(coherent volatile nontemporal inout float, float);"
+                "   float atomicMax(coherent volatile nontemporal inout float, float);"
+                "\n");
+        }
+        commonBuiltins.append(
+            "float atomicCompSwap(coherent volatile nontemporal inout float, float, float);"
             "\n");
     }
 
@@ -8016,6 +8053,20 @@ void TBuiltIns::addImageFunctions(TSampler sampler, const TString& typeName, int
             // GL_ARB_ES3_1_compatibility
             // TODO: spec issue: are there restrictions on the kind of layout() that can be used?  what about dropping memory qualifiers?
             if (profile == EEsProfile && version >= 310) {
+                commonBuiltins.append("float imageAtomicExchange(volatile coherent nontemporal ");
+                commonBuiltins.append(imageParams);
+                commonBuiltins.append(", float);\n");
+            }
+
+            // [appgl-local] Desktop OpenGL GLSL (the relaxed rules): GL_NV_shader_atomic_float adds imageAtomicAdd and
+            // imageAtomicExchange on float images (its section 8.11 edit). The 4.50 declarations below hold them from
+            // 4.50, where the exchange is core; below 4.50 they are declared here, and a call requires the extension
+            // (TParseContext::builtInOpCheck).
+            if (appglRelaxedDesktop && version < 450 && sampler.type == EbtFloat) {
+                commonBuiltins.append("float imageAtomicAdd(volatile coherent nontemporal ");
+                commonBuiltins.append(imageParams);
+                commonBuiltins.append(", float);\n");
+
                 commonBuiltins.append("float imageAtomicExchange(volatile coherent nontemporal ");
                 commonBuiltins.append(imageParams);
                 commonBuiltins.append(", float);\n");
