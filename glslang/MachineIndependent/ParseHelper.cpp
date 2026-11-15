@@ -7911,12 +7911,21 @@ void TParseContext::finish()
               E_GL_KHR_compute_shader_derivatives, "");
     }
 
+    // [appgl-local] Desktop OpenGL links several compute shaders into one program, whose workgroup size is the one
+    // any of them declares (GLSL 4.60 section 4.4.1.4). Under the relaxed rules that compile desktop OpenGL GLSL a
+    // shader that declares no workgroup size leaves the derivative group's size rule to the link
+    // (TIntermediate::finalCheck), which applies it to the program's size; a shader that declares a size is checked
+    // here, its undeclared dimensions being 1.
+    const bool appglSizeRuleAtLink = spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                                     ! intermediate.isLocalSizeSet() && ! intermediate.isLocalSizeSpecialized();
     if (intermediate.getLayoutDerivativeModeNone() == LayoutDerivativeGroupQuads) {
-        if ((intermediate.getLocalSizeSpecId(0) == TQualifier::layoutNotSet && (intermediate.getLocalSize(0) & 1)) ||
-            (intermediate.getLocalSizeSpecId(1) == TQualifier::layoutNotSet && (intermediate.getLocalSize(1) & 1)))
+        if (!appglSizeRuleAtLink &&
+            ((intermediate.getLocalSizeSpecId(0) == TQualifier::layoutNotSet && (intermediate.getLocalSize(0) & 1)) ||
+             (intermediate.getLocalSizeSpecId(1) == TQualifier::layoutNotSet && (intermediate.getLocalSize(1) & 1))))
             error(getCurrentLoc(), "requires local_size_x and local_size_y to be multiple of two", "derivative_group_quads", "");
     } else if (intermediate.getLayoutDerivativeModeNone() == LayoutDerivativeGroupLinear) {
-        if (intermediate.getLocalSizeSpecId(0) == TQualifier::layoutNotSet &&
+        if (!appglSizeRuleAtLink &&
+            intermediate.getLocalSizeSpecId(0) == TQualifier::layoutNotSet &&
             intermediate.getLocalSizeSpecId(1) == TQualifier::layoutNotSet &&
             intermediate.getLocalSizeSpecId(2) == TQualifier::layoutNotSet &&
             (intermediate.getLocalSize(0) *

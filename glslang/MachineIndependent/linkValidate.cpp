@@ -628,6 +628,14 @@ void TIntermediate::mergeModes(TInfoSink& infoSink, TIntermediate& unit)
 
     MERGE_TRUE(pointMode);
 
+    // [appgl-local] GL_NV_compute_shader_derivatives: the program's derivative group is the one its compute shaders
+    // declare; the two qualifiers in different shaders of one program are refused as they are in one shader ("It is
+    // a compile-time error if both qualifiers are specified").
+    if (computeDerivativeMode == LayoutDerivativeNone)
+        computeDerivativeMode = unit.computeDerivativeMode;
+    else if (unit.computeDerivativeMode != LayoutDerivativeNone && unit.computeDerivativeMode != computeDerivativeMode)
+        error(infoSink, "Contradictory derivative groups: derivative_group_quadsNV and derivative_group_linearNV");
+
     // [appgl-local] GL_ARB_compute_variable_group_size: "If one compute shader attached to a program declares a
     // variable local group size and a second compute shader attached to the same program declares a fixed local
     // group size, a link-time error results." Checked against the units merged so far, before this unit's fixed
@@ -1865,6 +1873,18 @@ void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
         break;
     case EShLangCompute:
         sharedBlockCheck(infoSink);
+        // [appgl-local] GL_NV_compute_shader_derivatives: the derivative group's rule on the program's workgroup size
+        // once a shader has declared it ("derivative_group_quadsNV ... a local group size whose first or second
+        // dimension is not a multiple of two"; "derivative_group_linearNV ... whose total number of invocations is not
+        // a multiple of four"), for a shader that left the rule to the link (TParseContext); dimensions given by a
+        // specialization constant are not known here.
+        if (computeDerivativeMode == LayoutDerivativeGroupQuads && isLocalSizeSet() &&
+            ((localSizeSpecId[0] == TQualifier::layoutNotSet && (localSize[0] & 1)) ||
+             (localSizeSpecId[1] == TQualifier::layoutNotSet && (localSize[1] & 1))))
+            error(infoSink, "derivative_group_quadsNV requires local_size_x and local_size_y to be multiple of two");
+        if (computeDerivativeMode == LayoutDerivativeGroupLinear && isLocalSizeSet() && ! isLocalSizeSpecialized() &&
+            (localSize[0] * localSize[1] * localSize[2]) % 4 != 0)
+            error(infoSink, "derivative_group_linearNV requires total group size to be multiple of four");
         break;
     case EShLangRayGen:
     case EShLangIntersect:
