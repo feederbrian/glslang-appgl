@@ -370,6 +370,10 @@ const char* const E_GL_EXT_shader_atomic_float = "GL_EXT_shader_atomic_float";
 const char* const E_GL_EXT_shader_atomic_float2 = "GL_EXT_shader_atomic_float2";
 
 const char* const E_GL_EXT_shader_tile_image = "GL_EXT_shader_tile_image";
+// [appgl-local] reading the framebuffer in a fragment shader (OpenGL and OpenGL ES extensions)
+const char* const E_GL_EXT_shader_framebuffer_fetch = "GL_EXT_shader_framebuffer_fetch";
+const char* const E_GL_EXT_shader_framebuffer_fetch_non_coherent = "GL_EXT_shader_framebuffer_fetch_non_coherent";
+const char* const E_GL_ARM_shader_framebuffer_fetch_depth_stencil = "GL_ARM_shader_framebuffer_fetch_depth_stencil";
 
 const char* const E_GL_EXT_texture_shadow_lod = "GL_EXT_texture_shadow_lod";
 

@@ -5309,6 +5309,9 @@ void TParseContext::globalQualifierFixCheck(const TSourceLoc& loc, TQualifier& q
             qualifier.invariant = true;
         break;
     case EvqInOut:
+        // [appgl-local] a fragment output whose value on entry is the framebuffer's (appglFramebufferFetchOutput)
+        if (appglFramebufferFetchOutput(loc, qualifier))
+            break;
         qualifier.storage = EvqVaryingIn;
         error(loc, "cannot use 'inout' at global scope", "", "");
         break;
@@ -5344,6 +5347,11 @@ void TParseContext::globalQualifierFixCheck(const TSourceLoc& loc, TQualifier& q
     if (qualifier.isSpirvLiteral())
         error(loc, "can only apply to parameter", "spirv_literal", "");
 
+    // [appgl-local] GL_EXT_shader_framebuffer_fetch_non_coherent: "Fragment outputs declared inout may specify the
+    // following layout qualifier: noncoherent".
+    if (qualifier.appglLayoutFetchNonCoherent && ! qualifier.appglFramebufferFetch)
+        error(loc, "can only apply to an inout fragment output", "noncoherent", "");
+
     // Storage qualifier isn't ready for memberQualifierCheck, we should skip invariantCheck for it.
     if (!isMemberCheck || structNestingLevel > 0)
         invariantCheck(loc, qualifier);
@@ -5359,6 +5367,33 @@ void TParseContext::globalQualifierFixCheck(const TSourceLoc& loc, TQualifier& q
             error(loc, "can only apply to input layout", "quad_derivatives", "");
         intermediate.setQuadDerivMode();
     }
+}
+
+// [appgl-local] GL_EXT_shader_framebuffer_fetch and GL_EXT_shader_framebuffer_fetch_non_coherent under the rules that
+// compile OpenGL GLSL (the OpenGL client, or the Vulkan client with the relaxed rules). From GLSL 1.30 and ESSL 3.00,
+// where fragment outputs are declared with out ("Interactions with OpenGL 3.0 and later": the ESSL 3.00 changes apply),
+// "Fragment outputs output per-fragment data and are declared using the out or inout storage qualifier", with an
+// extension enabled; "It is an error to declare an inout fragment output not qualified with layout(noncoherent) if the
+// GL_EXT_shader_framebuffer_fetch extension hasn't been enabled". An inout declaration this rule takes is a fragment
+// output marked to hold its colour attachment's value on entry; false leaves the declaration to the caller's refusal.
+bool TParseContext::appglFramebufferFetchOutput(const TSourceLoc& loc, TQualifier& qualifier)
+{
+    const bool coherent = extensionTurnedOn(E_GL_EXT_shader_framebuffer_fetch);
+    const bool nonCoherent = extensionTurnedOn(E_GL_EXT_shader_framebuffer_fetch_non_coherent);
+    if (language != EShLangFragment || ! (coherent || nonCoherent) || ! (spvVersion.vulkan == 0 || spvVersion.vulkanRelaxed))
+        return false;
+    // under the relaxed rules a desktop source below 1.40 is compiled at the later version the client rewrote it to:
+    // the rule follows the version the source declared
+    const int declared = intermediate.relaxedDeclaredVersion() > 0 ? intermediate.relaxedDeclaredVersion() : version;
+    if (isEsProfile() ? version < 300 : declared < 130)
+        return false;
+    if (! coherent && ! qualifier.appglLayoutFetchNonCoherent)
+        error(loc, "requires layout(noncoherent) unless GL_EXT_shader_framebuffer_fetch is enabled", "inout", "");
+    qualifier.storage = EvqVaryingOut;
+    qualifier.appglFramebufferFetch = true;
+    if (intermediate.isInvariantAll())
+        qualifier.invariant = true;
+    return true;
 }
 
 //
@@ -5657,6 +5692,8 @@ void TParseContext::mergeQualifiers(const TSourceLoc& loc, TQualifier& dst, cons
     MERGE_SINGLETON(readonly);
     MERGE_SINGLETON(writeonly);
     MERGE_SINGLETON(nonUniform);
+    // [appgl-local] the inout fragment output of GL_EXT_shader_framebuffer_fetch (globalQualifierFixCheck)
+    dst.appglFramebufferFetch |= src.appglFramebufferFetch;
 
     // SPIR-V storage class qualifier (GL_EXT_spirv_intrinsics)
     dst.spirvStorageClass = src.spirvStorageClass;
@@ -6342,6 +6379,11 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
 {
     if (! builtInName(identifier) || symbolTable.atBuiltInLevel() || ! symbolTable.atGlobalLevel())
         return nullptr;
+
+    // [appgl-local] GL_EXT_shader_framebuffer_fetch: "the inout qualifier is not allowed for re-declaring existing
+    // fragment outputs such as gl_FragDepth"
+    if (qualifier.appglFramebufferFetch)
+        error(loc, "cannot redeclare a built-in variable inout", identifier.c_str(), "");
 
     bool nonEsRedecls = (!isEsProfile() && (version >= 130 || identifier == "gl_TexCoord"));
     bool    esRedecls = (isEsProfile() &&
@@ -7124,6 +7166,13 @@ void TParseContext::finish()
     // Forward builtin alias to AST for later use
     intermediate.setBuiltinAliasLookup(symbolTable.collectBuiltinAlias());
 
+    // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil: "It is not legal for a fragment shader to read from
+    // gl_LastFragDepthARM and gl_LastFragStencilARM if the early_fragment_tests layout qualifier is specified. This will
+    // result in a compile-time error."
+    if (language == EShLangFragment && intermediate.getEarlyFragmentTests() &&
+        (intermediate.inIoAccessed("gl_LastFragDepthARM") || intermediate.inIoAccessed("gl_LastFragStencilARM")))
+        error(getCurrentLoc(), "cannot be read with early_fragment_tests", "gl_LastFragDepthARM, gl_LastFragStencilARM", "");
+
     // Check on array indexes for ES 2.0 (version 100) limitations.
     for (size_t i = 0; i < needsIndexLimitationChecking.size(); ++i)
         constantIndexExpressionCheck(needsIndexLimitationChecking[i]);
@@ -7386,6 +7435,12 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
         }
     }
     if (language == EShLangFragment) {
+        // [appgl-local] GL_EXT_shader_framebuffer_fetch_non_coherent, under the rules that compile OpenGL GLSL
+        if (id == "noncoherent" && (spvVersion.vulkan == 0 || spvVersion.vulkanRelaxed)) {
+            requireExtensions(loc, 1, &E_GL_EXT_shader_framebuffer_fetch_non_coherent, "noncoherent");
+            publicType.qualifier.appglLayoutFetchNonCoherent = true;
+            return;
+        }
         if (id == "origin_upper_left") {
             requireProfile(loc, ECoreProfile | ECompatibilityProfile | ENoProfile, "origin_upper_left");
             if (profile == ENoProfile) {
@@ -8128,6 +8183,8 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
             dst.appglLayoutBoundSampler = true;
         if (src.appglLayoutBoundImage)
             dst.appglLayoutBoundImage = true;
+        if (src.appglLayoutFetchNonCoherent)
+            dst.appglLayoutFetchNonCoherent = true;
         if (src.pervertexNV)
             dst.pervertexNV = true;
         if (src.pervertexEXT)

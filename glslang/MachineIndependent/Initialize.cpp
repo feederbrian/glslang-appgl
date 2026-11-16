@@ -6952,6 +6952,14 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 "flat in int gl_ShadingRateEXT;" // GL_EXT_fragment_shading_rate
             );
 
+        // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil under the rules that compile OpenGL GLSL
+        // (the qualifiers are fixed, and the extension required, in identifyBuiltIns)
+        if (spvVersion.vulkan == 0 || spvVersion.vulkanRelaxed)
+            stageBuiltins[EShLangFragment].append(
+                "float gl_LastFragDepthARM;"
+                "int   gl_LastFragStencilARM;"
+                );
+
     } else {
         // ES profile
 
@@ -7002,6 +7010,13 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
         stageBuiltins[EShLangFragment].append(
             "highp float gl_FragDepthEXT;"       // GL_EXT_frag_depth
             );
+        // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil: "lowp int gl_LastFragStencilARM", "highp float
+        // gl_LastFragDepthARM" (the qualifiers are fixed, and the extension required, in identifyBuiltIns)
+        if (spvVersion.vulkan == 0 || spvVersion.vulkanRelaxed)
+            stageBuiltins[EShLangFragment].append(
+                "highp float gl_LastFragDepthARM;"
+                "lowp  int   gl_LastFragStencilARM;"
+                );
 
         if (version >= 310)
             stageBuiltins[EShLangFragment].append( // GL_EXT_fragment_invocation_density
@@ -9537,6 +9552,13 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         SpecialQualifier("gl_FragDepthEXT",     EvqFragDepth,  EbvFragDepth,        symbolTable);
         SpecialQualifier("gl_FragStencilRefARB", EvqFragStencil, EbvFragStencilRef, symbolTable);
         SpecialQualifier("gl_HelperInvocation", EvqVaryingIn,  EbvHelperInvocation, symbolTable);
+        // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil: read-only built-ins of the extension
+        if (symbolTable.find("gl_LastFragDepthARM") != nullptr) {
+            SpecialQualifier("gl_LastFragDepthARM",   EvqVaryingIn, EbvLastFragDepthARM,   symbolTable);
+            SpecialQualifier("gl_LastFragStencilARM", EvqVaryingIn, EbvLastFragStencilARM, symbolTable);
+            symbolTable.setVariableExtensions("gl_LastFragDepthARM", 1, &E_GL_ARM_shader_framebuffer_fetch_depth_stencil);
+            symbolTable.setVariableExtensions("gl_LastFragStencilARM", 1, &E_GL_ARM_shader_framebuffer_fetch_depth_stencil);
+        }
 
         BuiltInVariable("gl_ClipDistance",    EbvClipDistance,   symbolTable);
         BuiltInVariable("gl_CullDistance",    EbvCullDistance,   symbolTable);

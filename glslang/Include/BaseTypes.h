@@ -365,6 +365,10 @@ enum TBuiltInVariable {
     // [appgl-local] GL_ARB_compute_variable_group_size: the workgroup size of the dispatch
     EbvLocalGroupSizeARB,
 
+    // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil: the stored depth and stencil values
+    EbvLastFragDepthARM,
+    EbvLastFragStencilARM,
+
     EbvLast
 };
 
@@ -574,6 +578,8 @@ __inline const char* GetBuiltInVariableString(TBuiltInVariable v)
     case EbvHitLSSRadiiNV:              return "HitLSSRadiiNV";
 
     case EbvLocalGroupSizeARB:          return "LocalGroupSizeARB";    // [appgl-local]
+    case EbvLastFragDepthARM:           return "LastFragDepthARM";     // [appgl-local]
+    case EbvLastFragStencilARM:         return "LastFragStencilARM";   // [appgl-local]
 
     default:                      return "unknown built-in variable";
     }
