@@ -10577,6 +10577,99 @@ void TParseContext::typeParametersCheck(const TSourceLoc& loc, const TPublicType
     }
 }
 
+// [appgl-local] GLSL 4.60 section 4.3.5: "The link-time initial value is either the value of the variable's initializer,
+// if present, or 0 if no initializer is present." Under the relaxed rules the uniform is a member of the default uniform
+// block, which holds no initial value, so the value is kept for the client (TIntermediate::addAppGLUniformInitialValue).
+// 'variable' is the checked copy of the declaration executeInitializer has run on: its type is the declared type, an
+// unsized array sized from the initializer, and it holds the folded constant (a refused initializer leaves it a
+// temporary without a constant, and nothing is kept). The leaves are taken in the order the constant holds them; a
+// constant whose size does not match the type's keeps nothing.
+static unsigned long long appglConstantComponentBits(TBasicType basicType, const TConstUnion& component)
+{
+    switch (basicType) {
+    case EbtFloat:
+    case EbtFloat16: {
+        const float value = static_cast<float>(component.getDConst());
+        unsigned int bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return bits;
+    }
+    case EbtDouble: {
+        const double value = component.getDConst();
+        unsigned long long bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return bits;
+    }
+    case EbtInt:    return static_cast<unsigned int>(component.getIConst());
+    case EbtUint:   return component.getUConst();
+    case EbtBool:   return component.getBConst() ? 1u : 0u;
+    case EbtInt64:  return static_cast<unsigned long long>(component.getI64Const());
+    case EbtUint64: return component.getU64Const();
+    case EbtInt8:   return static_cast<unsigned long long>(static_cast<long long>(component.getI8Const()));
+    case EbtUint8:  return component.getU8Const();
+    case EbtInt16:  return static_cast<unsigned long long>(static_cast<long long>(component.getI16Const()));
+    case EbtUint16: return component.getU16Const();
+    default:        return 0;
+    }
+}
+
+static bool appglInitialValueLeaves(const TType& type, const std::string& name, const TConstUnionArray& values, int& next,
+                                    std::vector<TIntermediate::TAppGLUniformInitialValue>& leaves)
+{
+    if (type.isStruct() && type.isArray()) {
+        const TType element(type, 0);
+        for (int e = 0; e < type.getOuterArraySize(); ++e) {
+            if (! appglInitialValueLeaves(element, name + "[" + std::to_string(e) + "]", values, next, leaves))
+                return false;
+        }
+        return true;
+    }
+    if (type.isStruct()) {
+        for (const TTypeLoc& member : *type.getStruct()) {
+            if (! appglInitialValueLeaves(*member.type, name + "." + member.type->getFieldName().c_str(), values, next,
+                                          leaves))
+                return false;
+        }
+        return true;
+    }
+    TIntermediate::TAppGLUniformInitialValue leaf;
+    leaf.name = name;
+    leaf.basicType = type.getBasicType();
+    leaf.vectorSize = type.getVectorSize();
+    leaf.matrixCols = type.getMatrixCols();
+    leaf.matrixRows = type.getMatrixRows();
+    int elements = 1;
+    if (type.isArray()) {
+        for (int d = 0; d < type.getArraySizes()->getNumDims(); ++d)
+            elements *= type.getArraySizes()->getDimSize(d);
+        leaf.elements = elements;
+    }
+    const int components = leaf.matrixCols > 0 ? leaf.matrixCols * leaf.matrixRows : std::max(1, leaf.vectorSize);
+    const int count = elements * components;
+    if (count <= 0 || next + count > values.size())
+        return false;
+    leaf.bits.reserve(static_cast<size_t>(count));
+    for (int c = 0; c < count; ++c)
+        leaf.bits.push_back(appglConstantComponentBits(leaf.basicType, values[next + c]));
+    next += count;
+    leaves.push_back(std::move(leaf));
+    return true;
+}
+
+void TParseContext::appglRecordUniformInitialValue(const TVariable& variable)
+{
+    const TType& type = variable.getType();
+    const TConstUnionArray& values = variable.getConstArray();
+    if (type.getQualifier().storage != EvqUniform || values.empty())
+        return;
+    std::vector<TIntermediate::TAppGLUniformInitialValue> leaves;
+    int next = 0;
+    if (! appglInitialValueLeaves(type, variable.getName().c_str(), values, next, leaves) || next != values.size())
+        return;
+    for (const TIntermediate::TAppGLUniformInitialValue& leaf : leaves)
+        intermediate.addAppGLUniformInitialValue(leaf);
+}
+
 bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString& identifier, const TPublicType& publicType,
     TArraySizes*, TIntermTyped* initializer, TType& type)
 {
@@ -10616,7 +10709,10 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
         else {
             TType checkedType;
             checkedType.deepCopy(type);
-            executeInitializer(loc, initializer, new TVariable(&identifier, checkedType));
+            TVariable* checked = new TVariable(&identifier, checkedType);
+            executeInitializer(loc, initializer, checked);
+            // [appgl-local] The folded value is kept for the client (appglRecordUniformInitialValue).
+            appglRecordUniformInitialValue(*checked);
         }
         // [appgl-local] The default uniform block carries no initial values (the GL client applies them), so
         // the value is dropped here, but the array sizes it gives are part of the uniform's type. An array declared

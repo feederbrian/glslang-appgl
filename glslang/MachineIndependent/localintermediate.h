@@ -513,6 +513,25 @@ public:
     // bound_image; the units of a stage are merged.
     void addAppGLBindlessGlobalLayouts(unsigned bits) { appglBindlessGlobalLayouts |= bits; }
     unsigned getAppGLBindlessGlobalLayouts() const { return appglBindlessGlobalLayouts; }
+    // [appgl-local] The link-time initial value of a uniform declared with an initializer (GLSL 4.60 section
+    // 4.3.5), for the OpenGL client: under the relaxed rules the uniform is a member of the default uniform block,
+    // which carries no initial value. One entry per leaf of a basic type, named as the uniform interface lists it:
+    // a structure contributes its members (".member"), an array of structures its elements ("[i]"), and an array
+    // of a basic type, of one or more dimensions, is one leaf holding every element, outer dimension first.
+    // Each component is kept as its bit pattern in the declared type: a float as its 32 bits, a double as its
+    // 64 bits, an integer as its value (a 32-bit one in the low word), a bool as 1 or 0; the components of a matrix
+    // in column order. The entries of one unit only: a link of several units does not merge them.
+    struct TAppGLUniformInitialValue {
+        std::string name;
+        TBasicType basicType = EbtVoid;
+        int vectorSize = 1;      // the size of a vector; 1 for a scalar; the column size of a matrix
+        int matrixCols = 0;      // 0 when the leaf is not a matrix
+        int matrixRows = 0;
+        int elements = 0;        // 0 when the leaf is not an array; else the number of its elements
+        std::vector<unsigned long long> bits;
+    };
+    void addAppGLUniformInitialValue(const TAppGLUniformInitialValue& value) { appglUniformInitialValues.push_back(value); }
+    const std::vector<TAppGLUniformInitialValue>& getAppGLUniformInitialValues() const { return appglUniformInitialValues; }
     bool isRayTracingStage() const {
         return language >= EShLangRayGen && language <= EShLangCallableNV;
     }
@@ -1356,6 +1375,7 @@ protected:
     std::set<std::string> appglUnadvertisedExtensions;       // [appgl-local]
     unsigned appglBindlessGlobalLayouts = 0;                  // [appgl-local] addAppGLBindlessGlobalLayouts
     std::set<std::string> appglAdvertisedUnknownExtensions;  // [appgl-local]
+    std::vector<TAppGLUniformInitialValue> appglUniformInitialValues;  // [appgl-local] addAppGLUniformInitialValue
     MustBeAssigned<TBuiltInResource> resources;
     int numEntryPoints;
     int numErrors;
