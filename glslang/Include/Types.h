@@ -546,6 +546,7 @@ public:
         spirvByReference = false;
         spirvLiteral = false;
         usedByAtomic = false;
+        appglFramebufferFetch = false;
     }
 
     void clearInterstage()
@@ -629,6 +630,9 @@ public:
     bool spirvByReference : 1;
     bool spirvLiteral : 1;
     bool usedByAtomic : 1; // EXT_descriptor_heap
+    // [appgl-local] a fragment output declared inout (GL_EXT_shader_framebuffer_fetch): on entry to the shader it holds
+    // the value its colour attachment holds at the fragment's sample
+    bool appglFramebufferFetch : 1;
     bool isWriteOnly() const { return writeonly; }
     bool isReadOnly() const { return readonly; }
     bool isRestrict() const { return restrict; }
@@ -886,6 +890,7 @@ public:
         appglLayoutBindlessNamed = false;
         appglLayoutBoundSampler = false;
         appglLayoutBoundImage = false;
+        appglLayoutFetchNonCoherent = false;
         layoutBufferReferenceAlign = layoutBufferReferenceAlignEnd;
         layoutFormat = ElfNone;
 
@@ -1021,6 +1026,8 @@ public:
     bool appglLayoutBindlessNamed;
     bool appglLayoutBoundSampler;
     bool appglLayoutBoundImage;
+    // [appgl-local] layout(noncoherent) of GL_EXT_shader_framebuffer_fetch_non_coherent
+    bool appglLayoutFetchNonCoherent;
 
     bool layoutTileAttachmentQCOM;
 

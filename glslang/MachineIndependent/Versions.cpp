@@ -408,6 +408,9 @@ void TParseVersions::initializeExtensionBehavior()
     extensionBehavior[E_GL_EXT_shader_quad_control]         = EBhDisable;
     extensionBehavior[E_GL_EXT_ray_tracing_position_fetch]  = EBhDisable;
     extensionBehavior[E_GL_EXT_shader_tile_image]           = EBhDisable;
+    extensionBehavior[E_GL_EXT_shader_framebuffer_fetch]                 = EBhDisable;
+    extensionBehavior[E_GL_EXT_shader_framebuffer_fetch_non_coherent]    = EBhDisable;
+    extensionBehavior[E_GL_ARM_shader_framebuffer_fetch_depth_stencil]   = EBhDisable;
     extensionBehavior[E_GL_EXT_texture_shadow_lod]          = EBhDisable;
     extensionBehavior[E_GL_EXT_draw_instanced]              = EBhDisable;
     extensionBehavior[E_GL_EXT_texture_array]               = EBhDisable;
@@ -692,6 +695,10 @@ void TParseVersions::getPreamble(std::string& preamble)
 
             "#define GL_EXT_control_flow_attributes2 1\n"
             "#define GL_EXT_function_control_attributes 1\n"
+
+            "#define GL_EXT_shader_framebuffer_fetch 1\n"
+            "#define GL_EXT_shader_framebuffer_fetch_non_coherent 1\n"
+            "#define GL_ARM_shader_framebuffer_fetch_depth_stencil 1\n"
 
             "#define GL_EXT_integer_dot_product 1\n"
             "#define GL_EXT_bfloat16 1\n"

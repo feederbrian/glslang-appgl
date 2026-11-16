@@ -364,6 +364,7 @@ protected:
     std::unordered_map<std::string, spv::Id> appglBindlessTables;
     unsigned appglBindlessNextBinding = 0;
     bool appglIsHandle(const glslang::TType& type) const;
+    void appglEmitAttachmentReads();
     bool appglOpaqueAreHandles(const glslang::TType& type) const;
     spv::Id appglBindlessTableElement(const glslang::TType& valueType, spv::Id handle, bool atomic);
     const glslang::TIntermediate* glslangIntermediate;
@@ -1522,6 +1523,11 @@ spv::StorageClass TGlslangToSpvTraverser::TranslateStorageClass(const glslang::T
         if (type.getQualifier().isParamInput() || type.getQualifier().isParamOutput())
             return spv::StorageClass::Function;
     }
+    // [appgl-local] GL_ARM_shader_framebuffer_fetch_depth_stencil: values the entry point stores from input
+    // attachments (appglEmitAttachmentReads), not pipeline inputs
+    if (type.getQualifier().builtIn == glslang::EbvLastFragDepthARM ||
+        type.getQualifier().builtIn == glslang::EbvLastFragStencilARM)
+        return spv::StorageClass::Private;
     if (type.getQualifier().isPipeInput())
         return spv::StorageClass::Input;
     if (type.getQualifier().isPipeOutput())
@@ -3768,6 +3774,7 @@ bool TGlslangToSpvTraverser::visitAggregate(glslang::TVisit visit, glslang::TInt
                 builder.setBuildPoint(shaderEntry->getLastBlock());
                 builder.enterFunction(shaderEntry);
                 currentFunction = shaderEntry;
+                appglEmitAttachmentReads();
             } else {
                 // SPIR-V functions should already be in the functionMap from the prepass
                 // that called makeFunctions().
@@ -5914,6 +5921,108 @@ bool TGlslangToSpvTraverser::appglIsHandle(const glslang::TType& type) const
     const glslang::TSampler& sampler = type.getSampler();
     return (sampler.isCombined() || sampler.isImage()) && ! sampler.isSubpass() && ! sampler.isAttachmentEXT() &&
            ! sampler.isTileAttachmentQCOM();
+}
+
+// [appgl-local] GL_EXT_shader_framebuffer_fetch (and its noncoherent form) and GL_ARM_shader_framebuffer_fetch_depth_stencil
+// under the rules that compile OpenGL GLSL. On entry to the fragment shader each fragment output declared inout holds the
+// value its colour attachment holds at the fragment's sample, and gl_LastFragDepthARM and gl_LastFragStencilARM the depth
+// and stencil values stored there. The entry point reads them from input attachments, which the MSL translator's
+// framebuffer-fetch option turns into colour attachment reads: an output's at the index of its location (the elements of
+// an output array at the following indices), the depth's at index 8 and the stencil's at index 9, indices no colour
+// attachment has, which the runtime gives the attachments that keep the depth and stencil values before the function is
+// compiled.
+void TGlslangToSpvTraverser::appglEmitAttachmentReads()
+{
+    if (glslangIntermediate->getStage() != EShLangFragment || glslangIntermediate->getTreeRoot() == nullptr)
+        return;
+    class Collector : public glslang::TIntermTraverser {
+    public:
+        std::vector<const glslang::TIntermSymbol*> outputs;
+        const glslang::TIntermSymbol* depth = nullptr;
+        const glslang::TIntermSymbol* stencil = nullptr;
+        void visitSymbol(glslang::TIntermSymbol* symbol) override
+        {
+            const glslang::TQualifier& qualifier = symbol->getQualifier();
+            if (qualifier.appglFramebufferFetch && qualifier.storage == glslang::EvqVaryingOut) {
+                for (const glslang::TIntermSymbol* seen : outputs)
+                    if (seen->getId() == symbol->getId())
+                        return;
+                outputs.push_back(symbol);
+            } else if (qualifier.builtIn == glslang::EbvLastFragDepthARM && depth == nullptr) {
+                depth = symbol;
+            } else if (qualifier.builtIn == glslang::EbvLastFragStencilARM && stencil == nullptr) {
+                stencil = symbol;
+            }
+        }
+    } collector;
+    glslangIntermediate->getTreeRoot()->traverse(&collector);
+    if (collector.outputs.empty() && collector.depth == nullptr && collector.stencil == nullptr)
+        return;
+
+    builder.addCapability(spv::Capability::InputAttachment);
+    const spv::Id intType = builder.makeIntType(32);
+    const spv::Id coordinate = builder.makeCompositeConstant(builder.makeVectorType(intType, 2),
+                                                             { builder.makeIntConstant(0), builder.makeIntConstant(0) });
+    // the four components the input attachment at `index` holds at the fragment's sample
+    const auto readAttachment = [&](spv::Id component, int index, const std::string& name) {
+        const spv::Id imageType = builder.makeImageType(component, spv::Dim::SubpassData, false, false, false, 2,
+                                                        spv::ImageFormat::Unknown, nullptr);
+        const spv::Id input = builder.createVariable(spv::NoPrecision, spv::StorageClass::UniformConstant, imageType,
+                                                     name.c_str());
+        builder.addDecoration(input, spv::Decoration::DescriptorSet, 0);
+        builder.addDecoration(input, spv::Decoration::Binding, index);
+        builder.addDecoration(input, spv::Decoration::InputAttachmentIndex, index);
+        if (glslangIntermediate->getSpv().spv >= glslang::EShTargetSpv_1_4)
+            iOSet.insert(input);
+        const spv::Id image = builder.createLoad(input, spv::NoPrecision);
+        return builder.createOp(spv::Op::OpImageRead, builder.makeVectorType(component, 4), { image, coordinate });
+    };
+    for (const glslang::TIntermSymbol* output : collector.outputs) {
+        const glslang::TType& type = output->getType();
+        const glslang::TBasicType basic = type.getBasicType();
+        if (basic != glslang::EbtFloat && basic != glslang::EbtInt && basic != glslang::EbtUint)
+            continue;
+        const spv::Id component = basic == glslang::EbtInt  ? intType
+                                : basic == glslang::EbtUint ? builder.makeUintType(32)
+                                                            : builder.makeFloatType(32);
+        const int size = type.getVectorSize();
+        const spv::Id valueType = size > 1 ? builder.makeVectorType(component, size) : component;
+        const spv::Id variable = getSymbolId(output);
+        const int location = type.getQualifier().hasLocation() ? (int)type.getQualifier().layoutLocation : 0;
+        const int elements = type.isArray() ? type.getOuterArraySize() : 1;
+        std::vector<spv::Id> values;
+        for (int element = 0; element < elements; ++element) {
+            std::string name = std::string("appgl_LastFragColor_") + output->getName().c_str();
+            if (type.isArray())
+                name += "_" + std::to_string(element);
+            const spv::Id texel = readAttachment(component, location + element, name);
+            spv::Id value = texel;
+            if (size == 1) {
+                value = builder.createCompositeExtract(texel, component, 0);
+            } else if (size < 4) {
+                std::vector<unsigned> channels;
+                for (int c = 0; c < size; ++c)
+                    channels.push_back(static_cast<unsigned>(c));
+                value = builder.createRvalueSwizzle(spv::NoPrecision, valueType, texel, channels);
+            }
+            values.push_back(value);
+        }
+        // an output array is stored whole (its elements' values composed)
+        builder.createStore(type.isArray() ? builder.createCompositeConstruct(convertGlslangToSpvType(type), values)
+                                           : values.front(),
+                            variable);
+    }
+    if (collector.depth != nullptr) {
+        const spv::Id floatType = builder.makeFloatType(32);
+        const spv::Id texel = readAttachment(floatType, 8, "appgl_LastFragDepthARM");
+        builder.createStore(builder.createCompositeExtract(texel, floatType, 0), getSymbolId(collector.depth));
+    }
+    if (collector.stencil != nullptr) {
+        const spv::Id uintType = builder.makeUintType(32);
+        const spv::Id texel = readAttachment(uintType, 9, "appgl_LastFragStencilARM");
+        const spv::Id value = builder.createCompositeExtract(texel, uintType, 0);
+        builder.createStore(builder.createUnaryOp(spv::Op::OpBitcast, intType, value), getSymbolId(collector.stencil));
+    }
 }
 
 // Every opaque part of the type is a handle value.
