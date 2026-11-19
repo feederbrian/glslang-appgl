@@ -7899,7 +7899,7 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
     } else if (id == "location") {
         profileRequires(loc, EEsProfile, 300, nullptr, "location");
         // Generating SPIR-V requires a location on every user input and output, so allow one at any desktop version
-        if (spvVersion.spv == 0) {
+        if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed) {
             const char* exts[2] = { E_GL_ARB_separate_shader_objects, E_GL_ARB_explicit_attrib_location };
             // GL_ARB_explicit_uniform_location requires 330 or GL_ARB_explicit_attrib_location,
             // we do not need to add it here
@@ -8552,7 +8552,7 @@ void TParseContext::layoutTypeCheck(const TSourceLoc& loc, const TType& type)
         switch (qualifier.storage) {
         case EvqVaryingIn:
         case EvqVaryingOut:
-            if (type.getBasicType() == EbtBlock && spvVersion.spv == 0)
+            if (type.getBasicType() == EbtBlock && (spvVersion.spv == 0 || spvVersion.vulkanRelaxed))
                 profileRequires(loc, ECoreProfile | ECompatibilityProfile, 440, E_GL_ARB_enhanced_layouts, "location qualifier on in/out block");
             if (type.getQualifier().isTaskMemory())
                 error(loc, "cannot apply to taskNV in/out blocks", "location", "");
@@ -8830,11 +8830,11 @@ void TParseContext::layoutQualifierCheck(const TSourceLoc& loc, const TQualifier
                 requireStage(loc, (EShLanguageMask)~EShLangComputeMask, feature);
             if (language == EShLangVertex) {
                 const char* exts[2] = { E_GL_ARB_separate_shader_objects, E_GL_ARB_explicit_attrib_location };
-                if (spvVersion.spv == 0)
+                if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed)
                     profileRequires(loc, ~EEsProfile, 330, 2, exts, feature);
                 profileRequires(loc, EEsProfile, 300, nullptr, feature);
             } else {
-                if (spvVersion.spv == 0)
+                if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed)
                     profileRequires(loc, ~EEsProfile, 410, E_GL_ARB_separate_shader_objects, feature);
                 profileRequires(loc, EEsProfile, 310, nullptr, feature);
             }
@@ -8849,11 +8849,11 @@ void TParseContext::layoutQualifierCheck(const TSourceLoc& loc, const TQualifier
                 requireStage(loc, (EShLanguageMask)~EShLangComputeMask, feature);
             if (language == EShLangFragment) {
                 const char* exts[2] = { E_GL_ARB_separate_shader_objects, E_GL_ARB_explicit_attrib_location };
-                if (spvVersion.spv == 0)
+                if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed)
                     profileRequires(loc, ~EEsProfile, 330, 2, exts, feature);
                 profileRequires(loc, EEsProfile, 300, nullptr, feature);
             } else {
-                if (spvVersion.spv == 0)
+                if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed)
                     profileRequires(loc, ~EEsProfile, 410, E_GL_ARB_separate_shader_objects, feature);
                 profileRequires(loc, EEsProfile, 310, nullptr, feature);
             }
@@ -11546,7 +11546,7 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
             case EvqVaryingIn:
             case EvqVaryingOut:
                 requireProfile(memberLoc, ECoreProfile | ECompatibilityProfile | EEsProfile, feature);
-                if (spvVersion.spv == 0)
+                if (spvVersion.spv == 0 || spvVersion.vulkanRelaxed)
                     profileRequires(memberLoc, ECoreProfile | ECompatibilityProfile, 440, E_GL_ARB_enhanced_layouts,
                                     feature);
                 profileRequires(memberLoc, EEsProfile, 320, Num_AEP_shader_io_blocks, AEP_shader_io_blocks, feature);
