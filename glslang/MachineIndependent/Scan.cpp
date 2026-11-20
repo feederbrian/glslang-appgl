@@ -1263,7 +1263,7 @@ int TScanContext::tokenizeIdentifier()
     case IMAGE2DRECT:
     case IIMAGE2DRECT:
     case UIMAGE2DRECT:
-        if (parseContext.spvVersion.vulkan > 0)
+        if (parseContext.spvVersion.vulkan > 0 && !parseContext.spvVersion.vulkanRelaxed)
             reservedWord();
         [[fallthrough]];
     case IMAGE1D:
@@ -1277,7 +1277,7 @@ int TScanContext::tokenizeIdentifier()
 
     case I64IMAGE2DRECT:
     case U64IMAGE2DRECT:
-        if (parseContext.spvVersion.vulkan > 0)
+        if (parseContext.spvVersion.vulkan > 0 && !parseContext.spvVersion.vulkanRelaxed)
             return reservedWord();
         [[fallthrough]];
     case I64IMAGE1D:
@@ -1759,7 +1759,7 @@ int TScanContext::tokenizeIdentifier()
     case ISAMPLER2DRECT:
     case USAMPLER2DRECT:
         afterType = true;
-        if (parseContext.spvVersion.vulkan > 0)
+        if (parseContext.spvVersion.vulkan > 0 && !parseContext.spvVersion.vulkanRelaxed)
             reservedWord();
         return es30ReservedFromGLSL(140);
 
@@ -1811,7 +1811,7 @@ int TScanContext::tokenizeIdentifier()
     case SAMPLER2DRECT:
     case SAMPLER2DRECTSHADOW:
         afterType = true;
-        if (parseContext.isEsProfile() || parseContext.spvVersion.vulkan > 0)
+        if (parseContext.isEsProfile() || (parseContext.spvVersion.vulkan > 0 && !parseContext.spvVersion.vulkanRelaxed))
             reservedWord();
         else if (parseContext.version < 140 && ! parseContext.symbolTable.atBuiltInLevel() && ! parseContext.extensionTurnedOn(E_GL_ARB_texture_rectangle)) {
             if (parseContext.relaxedErrors())
@@ -1850,7 +1850,10 @@ int TScanContext::tokenizeIdentifier()
     case ITEXTURE2DRECT:
     case UTEXTURE2DRECT:
     case TEXTURE2DRECT:
-        return identifierOrType();
+        if (parseContext.spvVersion.vulkan > 0 && parseContext.spvVersion.vulkanRelaxed)
+            return keyword;
+        else
+            return identifierOrType();
 
     case ITEXTURE1DARRAY:
     case UTEXTURE1D:
@@ -1890,7 +1893,7 @@ int TScanContext::tokenizeIdentifier()
     case F16SAMPLER2DRECTSHADOW:
     case F16IMAGE2DRECT:
     case F16TEXTURE2DRECT:
-        if (parseContext.spvVersion.vulkan > 0)
+        if (parseContext.spvVersion.vulkan > 0 && !parseContext.spvVersion.vulkanRelaxed)
             return identifierOrType();
         [[fallthrough]];
     case F16SAMPLER1D:

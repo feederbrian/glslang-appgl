@@ -7479,7 +7479,7 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                     if (dim != Esd2D && ms)
                         continue;
 
-                    if (dim == EsdRect && spvVersion.vulkan > 0)
+                    if (dim == EsdRect && (spvVersion.vulkan > 0 && !spvVersion.vulkanRelaxed))
                         continue;
 
                     // Loop over the bTypes
@@ -7568,7 +7568,7 @@ void TBuiltIns::add2ndGenerationSamplingImaging(int version, EProfile profile, c
                             continue;
                         if ((dim == Esd3D || dim == EsdRect) && arrayed)
                             continue;
-                        if (dim == EsdRect && spvVersion.vulkan > 0)
+                        if (dim == EsdRect && (spvVersion.vulkan > 0 && !spvVersion.vulkanRelaxed))
                             continue;
 
                         // Loop over the bTypes
