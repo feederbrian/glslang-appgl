@@ -6419,16 +6419,15 @@ void TParseContext::precisionQualifierCheck(const TSourceLoc& loc, TBasicType ba
 
 void TParseContext::parameterTypeCheck(const TSourceLoc& loc, TStorageQualifier qualifier, const TType& type)
 {
-    // [appgl-local] GL_ARB_bindless_texture section 4.1.7 as it edits GLSL: samplers (and images, section 4.1.X)
-    // "can be used as l-values, so can be assigned into and used as "out" and "inout" function parameters", in every
-    // unit that enables the extension, wherever the parameter comes in the source.
     // getBindlessMode() is only set once a bindless construct has been parsed, so it is
     // still false for a function declared above the first one. Ask the extension instead.
-    const bool bindlessHandle = appglBindlessClient()
-        ? (intermediate.getBindlessMode() ||
-           (appglBindlessOn() && type.getBasicType() == EbtSampler &&
-            (type.getSampler().isCombined() || type.getSampler().isImage())))
-        : (type.getBasicType() == EbtSampler && intermediate.IsRequestedExtension(E_GL_ARB_bindless_texture));
+    // [appgl-local] Under the relaxed rules that compile desktop OpenGL GLSL, ask for the behavior in force as well:
+    // after "#extension GL_ARB_bindless_texture : disable" the source behaves "as if the extension extension_name is
+    // not part of the language definition" (GLSL 4.60 section 3.3), so a sampler or image is no out or inout
+    // parameter there again.
+    const bool bindlessHandle =
+        type.getBasicType() == EbtSampler && intermediate.IsRequestedExtension(E_GL_ARB_bindless_texture) &&
+        (! appglBindlessClient() || appglBindlessOn());
     if ((qualifier == EvqOut || qualifier == EvqInOut) && type.isOpaque() && !bindlessHandle)
         error(loc, "samplers and atomic_uints cannot be output parameters", type.getBasicTypeString().c_str(), "");
     // [appgl-local] An out or inout argument is an l-value copied back to the caller when the function returns

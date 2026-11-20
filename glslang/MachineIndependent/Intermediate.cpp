@@ -614,15 +614,10 @@ bool TIntermediate::isConversionAllowed(TOperator op, TIntermTyped* node) const
             node->getAsOperator() != nullptr && node->getAsOperator()->getOp() == EOpConstructTextureSampler)
             break;
 
-        // [appgl-local] GL_ARB_bindless_texture section 4.1.7 as it edits GLSL: "Samplers can be used as l-values,
-        // so can be assigned into" (and images likewise, section 4.1.X): the value assigned is a handle.
         // ARB_bindless_texture makes samplers and images l-values, so they can be
         // initialized and assigned, which is what carries them in and out of functions.
-        if ((spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && profile != EEsProfile)
-                ? (node->getBasicType() == EbtSampler && op == EOpAssign && appglBindlessUnit() &&
-                   (node->getType().getSampler().isCombined() || node->getType().getSampler().isImage()))
-                : (op == EOpAssign && node->getBasicType() == EbtSampler &&
-                   IsRequestedExtension(E_GL_ARB_bindless_texture)))
+        if (op == EOpAssign && node->getBasicType() == EbtSampler &&
+            IsRequestedExtension(E_GL_ARB_bindless_texture))
             break;
 
         // otherwise, opaque types can't even be operated on, let alone converted
