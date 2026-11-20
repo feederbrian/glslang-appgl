@@ -422,7 +422,9 @@ void TParseContext::handlePragma(const TSourceLoc& loc, const TVector<TString>& 
         warn(loc, "not implemented", "#pragma once", "");
     } else if (tokens[0].compare("glslang_binary_double_output") == 0) {
         intermediate.setBinaryDoubleOutput();
-    } else if (spvVersion.spv > 0 && tokens[0].compare("STDGL") == 0) {
+    } else if (spvVersion.spv > 0 && tokens[0].compare("STDGL") == 0 &&
+               (!spvVersion.vulkanRelaxed ||
+                (tokens.size() >= 4 && tokens[1].compare("invariant") == 0 && tokens[3].compare("all") == 0))) {
         // The only valid STDGL pragma is #pragma STDGL invariant(all)
         if (tokens.size() > 5)
             error(loc, "extra tokens", "#pragma", "");
