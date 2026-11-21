@@ -12991,8 +12991,17 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
             currentBlockQualifier.storage == EvqResourceHeap || currentBlockQualifier.storage == EvqSamplerHeap;
         if (memberQualifier.layoutDescriptorHeap && !heapBlockMember)
             error(memberLoc, "can only be used on resourceheap or samplerheap block members", "descriptor heap member", "");
+        // [appgl-local] Desktop OpenGL GLSL (the relaxed rules): a compute shader that enables GL_NV_shader_atomic_int64
+        // may qualify a member of a shader storage block 'shared'; the member stays a buffer member (every member takes
+        // the block's storage below). GLSL 4.60 sections 4.3.8 and 4.3.9 refuse it, and the refusal stands for every
+        // other stage, block, shader and client.
+        const bool appglSharedStorageBlockMember = spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                                                   language == EShLangCompute && memberQualifier.storage == EvqShared &&
+                                                   currentBlockQualifier.storage == EvqBuffer &&
+                                                   extensionTurnedOn(E_GL_NV_shader_atomic_int64);
         if (memberQualifier.storage != EvqTemporary && memberQualifier.storage != EvqGlobal &&
-            memberQualifier.storage != currentBlockQualifier.storage && !heapBufferTypeMember)
+            memberQualifier.storage != currentBlockQualifier.storage && !heapBufferTypeMember &&
+            ! appglSharedStorageBlockMember)
             error(memberLoc, "member storage qualifier cannot contradict block storage qualifier", memberType.getFieldName().c_str(), "");
         // the deprecated 'attribute' and 'varying' keywords are not allowed on a block member, even where they name the block's storage
         if (memberQualifier.deprecatedStorage)
