@@ -1626,6 +1626,12 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
         error(infoSink, "Layout offset qualifier must match:", unitStage);
         layoutQualifierError = true;
     }
+    // [appgl-local] GL_NV_viewport_array2: the shaders of one stage that redeclare gl_Layer agree on viewport_relative
+    if (! crossStage && symbol.getQualifier().builtIn == EbvLayer &&
+        symbol.getQualifier().layoutViewportRelative != unitSymbol.getQualifier().layoutViewportRelative) {
+        error(infoSink, "Layout viewport_relative qualifier must match:", unitStage);
+        layoutQualifierError = true;
+    }
     if (layoutQualifierError) {
         writeTypeComparison = true;
         printQualifiers = true;

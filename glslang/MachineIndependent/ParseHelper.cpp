@@ -7210,7 +7210,21 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
             intermediate.setLayoutOverrideCoverage();
         }
         else if (identifier == "gl_Layer") {
-            if (!qualifier.layoutViewportRelative && qualifier.layoutSecondaryViewportRelativeOffset == -2048)
+            // [appgl-local] GL_NV_viewport_array2 makes the output gl_Layer redeclarable for its viewport_relative
+            // layout. Under the relaxed rules that compile OpenGL GLSL, where the extension is enabled, an output
+            // redeclaration that changes nothing is accepted as well, as GLSL accepts one of gl_FragCoord and
+            // gl_FragDepth; the shaders of a stage that redeclare it must then agree at link. (A vertex output with
+            // no interpolation qualifier is given smooth by the grammar: only flat, noperspective and an explicit
+            // interpolation change something.)
+            const bool appglUnchangedLayerRedeclaration =
+                spvVersion.vulkan > 0 && spvVersion.vulkanRelaxed && ! isEsProfile() &&
+                extensionTurnedOn(E_GL_NV_viewport_array2) &&
+                qualifier.storage == EvqVaryingOut && symbolQualifier.storage == EvqVaryingOut &&
+                ! qualifier.hasLayout() && ! qualifier.isMemory() && ! qualifier.isAuxiliary() &&
+                ! qualifier.flat && ! qualifier.nopersp && ! qualifier.isExplicitInterpolation() &&
+                ! qualifier.invariant && ! qualifier.isNoContraction();
+            if (!qualifier.layoutViewportRelative && qualifier.layoutSecondaryViewportRelativeOffset == -2048 &&
+                ! appglUnchangedLayerRedeclaration)
                 error(loc, "redeclaration only allowed for viewport_relative or secondary_view_offset layout", "redeclaration", "%s", symbol->getName().c_str());
             symbolQualifier.layoutViewportRelative = qualifier.layoutViewportRelative;
             symbolQualifier.layoutSecondaryViewportRelativeOffset = qualifier.layoutSecondaryViewportRelativeOffset;
@@ -11599,6 +11613,10 @@ TIntermNode* TParseContext::declareVariable(const TSourceLoc& loc, TString& iden
         error(loc, "can only apply depth layout to gl_FragDepth", "layout qualifier", "");
     if (identifier != "gl_FragStencilRefARB" && publicType.shaderQualifiers.getStencil() != ElsNone)
         error(loc, "can only apply depth layout to gl_FragStencilRefARB", "layout qualifier", "");
+    // [appgl-local] GL_NV_viewport_array2 gives viewport_relative to the redeclaration of gl_Layer alone (GLSL 4.60
+    // section 4.4: layout qualifiers only where a section indicates them)
+    if (identifier != "gl_Layer" && publicType.qualifier.layoutViewportRelative)
+        error(loc, "can only apply viewport_relative to gl_Layer", "layout qualifier", "");
 
     // Check for redeclaration of built-ins and/or attempting to declare a reserved name
     TSymbol* symbol = redeclareBuiltinVariable(loc, identifier, type.getQualifier(), publicType.shaderQualifiers);
@@ -13064,6 +13082,15 @@ TIntermNode* TParseContext::declareBlock(const TSourceLoc& loc, TTypeList& typeL
             error(memberLoc, "member of block cannot be or contain a sub-byte type", typeList[member].type->getFieldName().c_str(), "");
     }
 
+    // [appgl-local] GL_NV_viewport_array2: viewport_relative belongs to the redeclaration of gl_Layer alone, so
+    // neither a block nor a block member, built-in blocks included, takes it (see declareVariable)
+    if (currentBlockQualifier.layoutViewportRelative)
+        error(loc, "can only apply viewport_relative to gl_Layer", "layout qualifier", "");
+    for (unsigned int member = 0; member < typeList.size(); ++member) {
+        if (typeList[member].type->getQualifier().layoutViewportRelative)
+            error(typeList[member].loc, "can only apply viewport_relative to gl_Layer", "layout qualifier", "");
+    }
+
     // This might be a redeclaration of a built-in block.  If so, redeclareBuiltinBlock() will
     // do all the rest.
     if (! symbolTable.atBuiltInLevel() && builtInName(*blockName)) {
@@ -14295,6 +14322,10 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         error(loc, "cannot use offset or align qualifiers in a default qualifier declaration (declaration with no type)", "layout qualifier", "");
 
     layoutQualifierCheck(loc, qualifier);
+
+    // [appgl-local] GL_NV_viewport_array2: viewport_relative belongs to the redeclaration of gl_Layer alone
+    if (qualifier.layoutViewportRelative)
+        error(loc, "can only apply viewport_relative to gl_Layer", "layout qualifier", "");
 
     // [appgl-local] GL_ARB_bindless_texture section 4.4.6 as it edits GLSL: the four layouts "may be specified at
     // global scope" on `uniform`; on any other storage they are an error. The ones declared are recorded for the

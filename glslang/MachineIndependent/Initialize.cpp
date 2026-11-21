@@ -6612,7 +6612,10 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 "in int gl_DrawIDARB;"
                 );
         }
-        if (version >= 410) {
+        // [appgl-local] GL_NV_viewport_array2 adds gl_ViewportIndex, gl_ViewportMask[] and gl_Layer to the vertex
+        // stage with no version condition: declared from 1.30, the first version whose stage outputs are 'out'.
+        // Below 4.10 only that extension enables the first and the last (identifyBuiltIns).
+        if (version >= 130) {
             stageBuiltins[EShLangVertex].append(
                 "out int gl_ViewportIndex;"
                 "out int gl_Layer;"
@@ -6626,7 +6629,7 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 );
         }
 
-        if (version >= 430)
+        if (version >= 130)
             stageBuiltins[EShLangVertex].append(
                 "out int gl_ViewportMask[];"             // GL_NV_viewport_array2
                 );
@@ -6766,10 +6769,10 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "in int gl_InvocationID;"
             );
 
-        if (version >= 430)
-            stageBuiltins[EShLangGeometry].append(
-                "out int gl_ViewportMask[];"               // GL_NV_viewport_array2
-            );
+        // [appgl-local] at every version, like the other stages' (GL_NV_viewport_array2 has no version condition)
+        stageBuiltins[EShLangGeometry].append(
+            "out int gl_ViewportMask[];"               // GL_NV_viewport_array2
+        );
 
         if (version >= 450)
             stageBuiltins[EShLangGeometry].append(
@@ -6850,10 +6853,11 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
                 "vec4 gl_TexCoord[];"
                 "float gl_FogFragCoord;"
                 );
-        if (version >= 430)
-            stageBuiltins[EShLangTessControl].append(
-                "int  gl_ViewportMask[];"             // GL_NV_viewport_array2
-            );
+        // [appgl-local] GL_NV_viewport_array2 adds gl_ViewportMask[] to gl_out[] with no version condition (here from
+        // 1.50, where the stage is declared).
+        stageBuiltins[EShLangTessControl].append(
+            "int  gl_ViewportMask[];"             // GL_NV_viewport_array2
+        );
         if (version >= 450)
             stageBuiltins[EShLangTessControl].append(
                 "vec4 gl_SecondaryPositionNV;"        // GL_NV_stereo_view_rendering
@@ -6960,16 +6964,16 @@ void TBuiltIns::initialize(int version, EProfile profile, const SpvVersion& spvV
             "};"
             "\n");
 
-        if (version >= 410)
-            stageBuiltins[EShLangTessEvaluation].append(
-                "out int gl_ViewportIndex;"
-                "out int gl_Layer;"
-                "\n");
+        // [appgl-local] GL_NV_viewport_array2 adds the three with no version condition (here from 1.50, where the
+        // stage is declared); below 4.10 only that extension enables gl_ViewportIndex and gl_Layer (identifyBuiltIns).
+        stageBuiltins[EShLangTessEvaluation].append(
+            "out int gl_ViewportIndex;"
+            "out int gl_Layer;"
+            "\n");
 
-        if (version >= 430)
-            stageBuiltins[EShLangTessEvaluation].append(
-                "out int  gl_ViewportMask[];"             // GL_NV_viewport_array2
-            );
+        stageBuiltins[EShLangTessEvaluation].append(
+            "out int  gl_ViewportMask[];"             // GL_NV_viewport_array2
+        );
 
         if (version >= 450)
             stageBuiltins[EShLangTessEvaluation].append(
@@ -9669,8 +9673,15 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         BuiltInVariable("gl_ViewportIndex",   EbvViewportIndex,  symbolTable);
 
         if (language != EShLangGeometry) {
-            symbolTable.setVariableExtensions("gl_Layer",         Num_viewportEXTs, viewportEXTs);
-            symbolTable.setVariableExtensions("gl_ViewportIndex", Num_viewportEXTs, viewportEXTs);
+            // [appgl-local] declared below 4.10 for GL_NV_viewport_array2, which alone enables them there;
+            // GL_ARB_shader_viewport_layer_array keeps the version they were declared from before
+            if (profile != EEsProfile && version < 410) {
+                symbolTable.setVariableExtensions("gl_Layer",         1, &E_GL_NV_viewport_array2);
+                symbolTable.setVariableExtensions("gl_ViewportIndex", 1, &E_GL_NV_viewport_array2);
+            } else {
+                symbolTable.setVariableExtensions("gl_Layer",         Num_viewportEXTs, viewportEXTs);
+                symbolTable.setVariableExtensions("gl_ViewportIndex", Num_viewportEXTs, viewportEXTs);
+            }
         }
         symbolTable.setVariableExtensions("gl_ViewportMask",            1, &E_GL_NV_viewport_array2);
         symbolTable.setVariableExtensions("gl_SecondaryPositionNV",     1, &E_GL_NV_stereo_view_rendering);
@@ -9715,7 +9726,8 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         BuiltInVariable("gl_TessLevelInner",  EbvTessLevelInner, symbolTable);
         BuiltInVariable("gl_TessCoord",       EbvTessCoord,      symbolTable);
 
-        if (version < 410)
+        // [appgl-local] the geometry stage's: the other stages' are bound to GL_NV_viewport_array2 above
+        if (version < 410 && language == EShLangGeometry)
             symbolTable.setVariableExtensions("gl_ViewportIndex", 1, &E_GL_ARB_viewport_array);
 
         // Compatibility variables
