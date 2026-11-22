@@ -1178,13 +1178,20 @@ int TScanContext::tokenizeIdentifier()
         if (! parseContext.isEsProfile() && parseContext.extensionTurnedOn(E_GL_ARB_shader_storage_buffer_object) &&
             (keyword == COHERENT || keyword == RESTRICT || keyword == READONLY || keyword == WRITEONLY))
             return keyword;
+        // [appgl-local] GL_EXT_shader_image_load_store adds coherent, volatile and restrict to the keywords (its
+        // section 3.6 change); readonly and writeonly are not words of that extension.
+        if (! parseContext.isEsProfile() && parseContext.extensionTurnedOn(E_GL_EXT_shader_image_load_store) &&
+            (keyword == COHERENT || keyword == RESTRICT))
+            return keyword;
         return es30ReservedFromGLSL(parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) ? 130 : 420);
     case VOLATILE:
         if (parseContext.isEsProfile() && parseContext.version >= 310)
             return keyword;
-        // [appgl-local] volatile is one of the memory qualifiers GL_ARB_shader_storage_buffer_object allows
+        // [appgl-local] volatile is one of the memory qualifiers GL_ARB_shader_storage_buffer_object allows, and a
+        // keyword of GL_EXT_shader_image_load_store
         if (! parseContext.symbolTable.atBuiltInLevel() && (parseContext.isEsProfile() ||
             (parseContext.version < 420 && ! parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) &&
+             ! parseContext.extensionTurnedOn(E_GL_EXT_shader_image_load_store) &&
              ! parseContext.extensionTurnedOn(E_GL_ARB_shader_storage_buffer_object))))
             reservedWord();
         return keyword;
@@ -2294,9 +2301,11 @@ int TScanContext::dMat()
 
 int TScanContext::firstGenerationImage(bool inEs310)
 {
+    // [appgl-local] GL_EXT_shader_image_load_store's image types are the same keywords (its section 3.6 change)
     if (parseContext.symbolTable.atBuiltInLevel() ||
         (!parseContext.isEsProfile() && (parseContext.version >= 420 ||
-         parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store))) ||
+         parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) ||
+         parseContext.extensionTurnedOn(E_GL_EXT_shader_image_load_store))) ||
         (inEs310 && parseContext.isEsProfile() && parseContext.version >= 310))
         return keyword;
 
@@ -2322,7 +2331,8 @@ int TScanContext::secondGenerationImage()
 
     if (parseContext.symbolTable.atBuiltInLevel() ||
         (!parseContext.isEsProfile() &&
-         (parseContext.version >= 420 || parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store))))
+         (parseContext.version >= 420 || parseContext.extensionTurnedOn(E_GL_ARB_shader_image_load_store) ||
+          parseContext.extensionTurnedOn(E_GL_EXT_shader_image_load_store))))   // [appgl-local]
         return keyword;
 
     if (parseContext.isForwardCompatible())

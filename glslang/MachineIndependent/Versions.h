@@ -189,6 +189,7 @@ const char* const E_GL_EXT_shader_atomic_int64              = "GL_EXT_shader_ato
 
 const char* const E_GL_EXT_shader_non_constant_global_initializers = "GL_EXT_shader_non_constant_global_initializers";
 const char* const E_GL_EXT_shader_image_load_formatted = "GL_EXT_shader_image_load_formatted";
+const char* const E_GL_EXT_shader_image_load_store = "GL_EXT_shader_image_load_store";  // [appgl-local]
 
 const char* const E_GL_EXT_shader_16bit_storage             = "GL_EXT_shader_16bit_storage";
 const char* const E_GL_EXT_shader_8bit_storage              = "GL_EXT_shader_8bit_storage";

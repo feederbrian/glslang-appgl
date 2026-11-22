@@ -8067,6 +8067,19 @@ void TBuiltIns::addImageFunctions(TSampler sampler, const TString& typeName, int
             commonBuiltins.append(dataType);
             commonBuiltins.append(", int, int, int);\n");
 
+            // [appgl-local] GL_EXT_shader_image_load_store (its section 8.X): the wrapping increment and decrement,
+            // which "support only 32-bit unsigned integer operands"; a call requires the extension
+            // (identifyBuiltIns).
+            if (profile != EEsProfile && sampler.type == EbtUint) {
+                commonBuiltins.append("highp uint imageAtomicIncWrap(volatile coherent nontemporal ");
+                commonBuiltins.append(imageParams);
+                commonBuiltins.append(", highp uint);\n");
+
+                commonBuiltins.append("highp uint imageAtomicDecWrap(volatile coherent nontemporal ");
+                commonBuiltins.append(imageParams);
+                commonBuiltins.append(", highp uint);\n");
+            }
+
         } else {
             // not int or uint
             // GL_ARB_ES3_1_compatibility
@@ -10057,8 +10070,17 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         }
 
         // E_GL_ARB_shader_image_load_store
-        if (profile != EEsProfile && version < 420)
-            symbolTable.setFunctionExtensions("memoryBarrier", 1, &E_GL_ARB_shader_image_load_store);
+        // [appgl-local] and E_GL_EXT_shader_image_load_store, which adds memoryBarrier() too (its section 8.Y), and
+        // whose wrapping increment and decrement are its own at every version
+        if (profile != EEsProfile && version < 420) {
+            const char* const imageLoadStoreExtensions[] = { E_GL_ARB_shader_image_load_store,
+                                                             E_GL_EXT_shader_image_load_store };
+            symbolTable.setFunctionExtensions("memoryBarrier", 2, imageLoadStoreExtensions);
+        }
+        if (profile != EEsProfile) {
+            symbolTable.setFunctionExtensions("imageAtomicIncWrap", 1, &E_GL_EXT_shader_image_load_store);
+            symbolTable.setFunctionExtensions("imageAtomicDecWrap", 1, &E_GL_EXT_shader_image_load_store);
+        }
         // All the image access functions are protected by checks on the type of the first argument.
 
         // E_GL_ARB_shader_atomic_counters
@@ -11726,6 +11748,8 @@ void TBuiltIns::identifyBuiltIns(int version, EProfile profile, const SpvVersion
         symbolTable.relateToOperator("imageAtomicCompSwap",     EOpImageAtomicCompSwap);
         symbolTable.relateToOperator("imageAtomicLoad",         EOpImageAtomicLoad);
         symbolTable.relateToOperator("imageAtomicStore",        EOpImageAtomicStore);
+        symbolTable.relateToOperator("imageAtomicIncWrap",      EOpImageAtomicIncWrap);   // [appgl-local]
+        symbolTable.relateToOperator("imageAtomicDecWrap",      EOpImageAtomicDecWrap);
 
         symbolTable.relateToOperator("subpassLoad",             EOpSubpassLoad);
         symbolTable.relateToOperator("subpassLoadMS",           EOpSubpassLoadMS);

@@ -310,6 +310,8 @@ protected:
         std::vector<spv::Id>& operands, glslang::TBasicType typeProxy,
         const spv::Builder::AccessChain::CoherentFlags &lvalueCoherentFlags,
         const glslang::TType &opType);
+    spv::Id createImageAtomicWrap(glslang::TOperator op, spv::Id typeId, const std::vector<spv::Id>& operands,
+        const spv::Builder::AccessChain::CoherentFlags &lvalueCoherentFlags, const glslang::TType &opType);   // [appgl-local]
     spv::Id createInvocationsOperation(glslang::TOperator op, spv::Id typeId, std::vector<spv::Id>& operands,
         glslang::TBasicType typeProxy);
     spv::Id CreateInvocationsVectorOperation(spv::Op op, spv::GroupOperation groupOperation,
@@ -8386,6 +8388,8 @@ void TGlslangToSpvTraverser::translateArguments(const glslang::TIntermAggregate&
         case glslang::EOpImageAtomicCompSwap:
         case glslang::EOpImageAtomicLoad:
         case glslang::EOpImageAtomicStore:
+        case glslang::EOpImageAtomicIncWrap:   // [appgl-local] GL_EXT_shader_image_load_store
+        case glslang::EOpImageAtomicDecWrap:
             if (i == 0)
                 lvalue = true;
             break;
@@ -8879,6 +8883,12 @@ spv::Id TGlslangToSpvTraverser::createImageTextureFunctionCall(glslang::TIntermO
             operands.push_back(pointer);
             for (; opIt != arguments.end(); ++opIt)
                 operands.push_back(*opIt);
+
+            // [appgl-local] GL_EXT_shader_image_load_store's wrapping increment and decrement have no SPIR-V
+            // instruction: each is made of compare-exchanges (createImageAtomicWrap).
+            if (node->getOp() == glslang::EOpImageAtomicIncWrap || node->getOp() == glslang::EOpImageAtomicDecWrap)
+                return createImageAtomicWrap(node->getOp(), resultType(), operands, lvalueCoherentFlags,
+                                             node->getType());
 
             return createAtomicOperation(node->getOp(), precision, resultType(), operands, typeProxy,
                 lvalueCoherentFlags, node->getType());
@@ -10885,6 +10895,76 @@ spv::Id TGlslangToSpvTraverser::createAtomicOperation(glslang::TOperator op, spv
 
         return resultId;
     }
+}
+
+// [appgl-local] GL_EXT_shader_image_load_store section 8.X: imageAtomicIncWrap and imageAtomicDecWrap on a 32-bit
+// unsigned integer texel, which SPIR-V has no instruction for. Each is a loop of compare-exchanges: the value last
+// read is the comparator, and the new value computed from it is written only while the texel still holds it;
+// otherwise the value the exchange read is the next comparator. The first comparator is zero, so a texel that holds
+// zero, or an access that reads zero as an invalid one does, completes at once. The new value is the one the
+// extension's assembly instruction gives (its ATOMIM section, IWRAP and DWRAP):
+//     imageAtomicIncWrap: (old >= wrap) ? 0 : old + 1
+//     imageAtomicDecWrap: (old == 0 || old > wrap) ? wrap : old - 1
+// and the call returns the texel's value before the exchange that wrote. The loop ends after 2^20 exchanges at
+// most, with the value last read and no write, so that an exchange that cannot complete does not hang the device.
+spv::Id TGlslangToSpvTraverser::createImageAtomicWrap(glslang::TOperator op, spv::Id typeId,
+    const std::vector<spv::Id>& operands, const spv::Builder::AccessChain::CoherentFlags &lvalueCoherentFlags,
+    const glslang::TType &opType)
+{
+    const spv::Id pointer = operands[0];
+    const spv::Id wrap = operands[1];
+    const spv::Id boolType = builder.makeBoolType();
+    const spv::Id uintType = builder.makeUintType(32);
+    const spv::Id zero = builder.makeUintConstant(0);
+    const spv::Id one = builder.makeUintConstant(1);
+    const spv::Id maxExchanges = builder.makeUintConstant(1u << 20);
+
+    // the comparator and the count of exchanges, carried across the loop's iterations
+    const spv::Id comparatorVar = builder.createVariable(spv::NoPrecision, spv::StorageClass::Function, typeId, nullptr);
+    const spv::Id countVar = builder.createVariable(spv::NoPrecision, spv::StorageClass::Function, uintType, nullptr);
+    builder.createStore(zero, comparatorVar);
+    builder.createStore(zero, countVar);
+
+    // the shape visitLoop gives a do-while loop: the test in the continue target
+    spv::Builder::LoopBlocks& blocks = builder.makeNewLoop();
+    builder.createBranch(true, &blocks.head);
+    builder.setBuildPoint(&blocks.head);
+    builder.createLoopMerge(&blocks.merge, &blocks.continue_target, spv::LoopControlMask::MaskNone, {});
+    builder.createBranch(true, &blocks.body);
+
+    builder.setBuildPoint(&blocks.body);
+    const spv::Id old = builder.createLoad(comparatorVar, spv::NoPrecision);
+    spv::Id desired;
+    if (op == glslang::EOpImageAtomicIncWrap) {
+        const spv::Id reset = builder.createBinOp(spv::Op::OpUGreaterThanEqual, boolType, old, wrap);
+        const spv::Id next = builder.createBinOp(spv::Op::OpIAdd, typeId, old, one);
+        desired = builder.createTriOp(spv::Op::OpSelect, typeId, reset, zero, next);
+    } else {
+        const spv::Id atZero = builder.createBinOp(spv::Op::OpIEqual, boolType, old, zero);
+        const spv::Id aboveWrap = builder.createBinOp(spv::Op::OpUGreaterThan, boolType, old, wrap);
+        const spv::Id reset = builder.createBinOp(spv::Op::OpLogicalOr, boolType, atZero, aboveWrap);
+        const spv::Id previous = builder.createBinOp(spv::Op::OpISub, typeId, old, one);
+        desired = builder.createTriOp(spv::Op::OpSelect, typeId, reset, wrap, previous);
+    }
+    // imageAtomicCompSwap's operands: the texel, the comparator, the new value
+    std::vector<spv::Id> exchangeOperands = { pointer, old, desired };
+    const spv::Id read = createAtomicOperation(glslang::EOpImageAtomicCompSwap, spv::NoPrecision, typeId,
+                                               exchangeOperands, glslang::EbtUint, lvalueCoherentFlags, opType);
+    builder.createStore(read, comparatorVar);
+    const spv::Id count = builder.createBinOp(spv::Op::OpIAdd, uintType,
+                                              builder.createLoad(countVar, spv::NoPrecision), one);
+    builder.createStore(count, countVar);
+    builder.createBranch(true, &blocks.continue_target);
+
+    builder.setBuildPoint(&blocks.continue_target);
+    const spv::Id missed = builder.createBinOp(spv::Op::OpINotEqual, boolType, read, old);
+    const spv::Id exchangesLeft = builder.createBinOp(spv::Op::OpULessThan, boolType, count, maxExchanges);
+    const spv::Id again = builder.createBinOp(spv::Op::OpLogicalAnd, boolType, missed, exchangesLeft);
+    builder.createConditionalBranch(again, &blocks.head, &blocks.merge);
+
+    builder.setBuildPoint(&blocks.merge);
+    builder.closeLoop();
+    return builder.createLoad(comparatorVar, spv::NoPrecision);
 }
 
 // Create group invocation operations.

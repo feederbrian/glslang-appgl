@@ -736,6 +736,8 @@ enum TOperator {
     EOpImageAtomicCompSwap,
     EOpImageAtomicLoad,
     EOpImageAtomicStore,
+    EOpImageAtomicIncWrap,   // [appgl-local] GL_EXT_shader_image_load_store
+    EOpImageAtomicDecWrap,
 
     EOpSubpassLoad,
     EOpSubpassLoadMS,

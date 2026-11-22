@@ -759,7 +759,8 @@ TIntermTyped* TParseContext::handleBracketDereference(const TSourceLoc& loc, TIn
                       ? intermediate.getSourceVersion()
                       : version) >= 130 &&
                  ! (base->getType().getSampler().isImage() && profile != EEsProfile &&
-                    extensionTurnedOn(E_GL_ARB_shader_image_load_store))) {
+                    (extensionTurnedOn(E_GL_ARB_shader_image_load_store) ||
+                     extensionTurnedOn(E_GL_EXT_shader_image_load_store)))) {   // [appgl-local] its 4.1.X says the same
             const char* explanation = "variable indexing sampler array";
             requireProfile(base->getLoc(), EEsProfile | ECoreProfile | ECompatibilityProfile, explanation);
             profileRequires(base->getLoc(), EEsProfile, 320, Num_AEP_gpu_shader5, AEP_gpu_shader5, explanation);
@@ -3929,6 +3930,8 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpImageAtomicCompSwap:
     case EOpImageAtomicLoad:
     case EOpImageAtomicStore:
+    case EOpImageAtomicIncWrap:   // [appgl-local] GL_EXT_shader_image_load_store
+    case EOpImageAtomicDecWrap:
     {
         // Make sure the image types have the correct layout() format and correct argument types
         const TType& imageType = arg0->getType();
@@ -5930,8 +5933,15 @@ void TParseContext::globalQualifierFixCheck(const TSourceLoc& loc, TQualifier& q
         }
 
         if (publicType != nullptr && publicType->isImage() &&
-            (qualifier.layoutFormat > ElfExtSizeGuard && qualifier.layoutFormat < ElfCount))
-            qualifier.layoutFormat = mapLegacyLayoutFormat(qualifier.layoutFormat, publicType->sampler.getBasicType());
+            (qualifier.layoutFormat > ElfExtSizeGuard && qualifier.layoutFormat < ElfCount)) {
+            const TLayoutFormat sizeLayout = qualifier.layoutFormat;
+            qualifier.layoutFormat = mapLegacyLayoutFormat(sizeLayout, publicType->sampler.getBasicType());
+            // [appgl-local] GL_EXT_shader_image_load_store section 4.3.8.X: "A layout of "size1x8" is illegal for
+            // image variables associated with floating-point data types." A size layout that names no format of the
+            // image's data type is refused, not dropped.
+            if (qualifier.layoutFormat == ElfNone)
+                error(loc, "does not apply to this image type", TQualifier::getLayoutFormatString(sizeLayout), "");
+        }
 
         break;
     default:
@@ -8090,7 +8100,16 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
                 (format > ElfEsIntGuard && format < ElfIntGuard) ||
                 (format > ElfEsUintGuard && format < ElfCount))
                 requireProfile(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, "image load-store format");
-            profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 420, E_GL_ARB_shader_image_load_store, "image load store");
+            // [appgl-local] The size layouts are GL_EXT_shader_image_load_store's own layout identifiers (its section
+            // 4.3.8.X): a source that enables it may use them, beside the versions and the extension that admit
+            // them here already. Every other format keeps its rule.
+            if (format > ElfExtSizeGuard) {
+                const char* const sizeLayoutExtensions[] = { E_GL_ARB_shader_image_load_store,
+                                                             E_GL_EXT_shader_image_load_store };
+                profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 420, 2, sizeLayoutExtensions,
+                                "image load store");
+            } else
+                profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 420, E_GL_ARB_shader_image_load_store, "image load store");
             profileRequires(loc, EEsProfile, 310, E_GL_ARB_shader_image_load_store, "image load store");
             publicType.qualifier.layoutFormat = format;
             return;
@@ -8266,7 +8285,10 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
             return;
         }
         if (id == "early_fragment_tests") {
-            profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 420, E_GL_ARB_shader_image_load_store, "early_fragment_tests");
+            // [appgl-local] GL_EXT_shader_image_load_store adds the same input layout (its section 4.3.8.1 change)
+            const char* const earlyTestsExtensions[] = { E_GL_ARB_shader_image_load_store,
+                                                         E_GL_EXT_shader_image_load_store };
+            profileRequires(loc, ENoProfile | ECoreProfile | ECompatibilityProfile, 420, 2, earlyTestsExtensions, "early_fragment_tests");
             profileRequires(loc, EEsProfile, 310, nullptr, "early_fragment_tests");
             publicType.shaderQualifiers.earlyFragmentTests = true;
             return;
