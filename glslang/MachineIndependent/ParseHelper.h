@@ -609,6 +609,9 @@ public:
     bool inMain;                 // if inside a function, true if the function is main
     const TString* blockName;
     TQualifier currentBlockQualifier;
+    // [appgl-local] the storage qualifier of the block whose members are being parsed (the block rule records it
+    // after nestedBlockCheck, which clears it; currentBlockQualifier is set only once the members are parsed)
+    TStorageQualifier blockStorage = EvqTemporary;
     TPrecisionQualifier defaultPrecision[EbtNumTypes];
     TBuiltInResource resources;
     TLimits& limits;

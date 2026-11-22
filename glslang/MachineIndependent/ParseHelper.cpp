@@ -7585,6 +7585,8 @@ void TParseContext::paramLayoutCheck(const TSourceLoc& loc, const TShaderQualifi
 
 void TParseContext::nestedBlockCheck(const TSourceLoc& loc, const bool allowedInnerStruct)
 {
+    // [appgl-local] the block rule that knows the new block's storage records it after this check
+    blockStorage = EvqTemporary;
     if (allowedInnerStruct) {
         if ((structNestingLevel <= 0 && blockNestingLevel <= 0) ||
             (structNestingLevel > 0 && blockNestingLevel > 0) ||
@@ -7603,7 +7605,18 @@ void TParseContext::nestedStructCheck(const TSourceLoc& loc)
     // a later version under the relaxed rules may define a structure inside a structure, not inside a block.
     const bool embeddedStructure = structNestingLevel > 0 && blockNestingLevel == 0 &&
                                    intermediate.relaxedDeclaredVersion() == 110;
-    if ((structNestingLevel > 0 || blockNestingLevel > 0) && ! embeddedStructure)
+    // [appgl-local] GLSL 1.40 section 4.3.5.1 and GL_ARB_uniform_buffer_object, which gives an earlier version its
+    // uniform blocks with the same text: "All other types, arrays, and structures allowed for uniforms are allowed
+    // within a uniform block", and the extension's std140 layout example defines structures inside a block (their
+    // informal grammar lists member declarations of a basic type). GLSL 1.50 section 4.3.7 adds "structure
+    // definitions cannot be nested inside a block". A desktop source declared below 1.50 that the client compiles at
+    // a later version under the relaxed rules may define a structure directly inside a uniform block: at 1.40, or
+    // below it with the extension turned on.
+    const int declaredVersion = intermediate.relaxedDeclaredVersion();
+    const bool uniformBlockStructure = structNestingLevel == 0 && blockNestingLevel == 1 &&
+                                       blockStorage == EvqUniform && declaredVersion > 0 && declaredVersion < 150 &&
+                                       (declaredVersion >= 140 || extensionTurnedOn(E_GL_ARB_uniform_buffer_object));
+    if ((structNestingLevel > 0 || blockNestingLevel > 0) && ! embeddedStructure && ! uniformBlockStructure)
         error(loc, "cannot nest a structure definition inside a structure or block", "", "");
     ++structNestingLevel;
 }

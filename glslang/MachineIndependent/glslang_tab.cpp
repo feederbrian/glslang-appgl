@@ -6941,13 +6941,13 @@ yyreduce:
 
   case 110: /* $@2: %empty  */
 #line 974 "MachineIndependent/glslang.y"
-                                           { parseContext.nestedBlockCheck((yyvsp[-2].interm.type).loc); }
+                                           { parseContext.nestedBlockCheck((yyvsp[-2].interm.type).loc); parseContext.blockStorage = (yyvsp[-2].interm.type).qualifier.storage; }
 #line 6946 "MachineIndependent/glslang_tab.cpp"
     break;
 
   case 111: /* block_structure: type_qualifier IDENTIFIER LEFT_BRACE $@2 struct_declaration_list RIGHT_BRACE  */
 #line 974 "MachineIndependent/glslang.y"
-                                                                                                                          {
+                                                                                                                                                                            {
         --parseContext.blockNestingLevel;
         parseContext.blockName = (yyvsp[-4].lex).string;
         parseContext.globalQualifierFixCheck((yyvsp[-5].interm.type).loc, (yyvsp[-5].interm.type).qualifier);
