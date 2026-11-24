@@ -279,6 +279,7 @@ const char* const E_GL_AMD_shader_early_and_late_fragment_tests = "GL_AMD_shader
 
 const char* const E_GL_INTEL_shader_integer_functions2          = "GL_INTEL_shader_integer_functions2";
 const char* const E_GL_INTEL_shader_atomic_float_minmax         = "GL_INTEL_shader_atomic_float_minmax";
+const char* const E_GL_INTEL_conservative_rasterization        = "GL_INTEL_conservative_rasterization";  // [appgl-local]
 
 const char* const E_GL_NV_sample_mask_override_coverage         = "GL_NV_sample_mask_override_coverage";
 const char* const E_SPV_NV_geometry_shader_passthrough          = "GL_NV_geometry_shader_passthrough";

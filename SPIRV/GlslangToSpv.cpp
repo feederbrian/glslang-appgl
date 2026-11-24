@@ -1989,6 +1989,13 @@ TGlslangToSpvTraverser::TGlslangToSpvTraverser(unsigned int spvVersion,
             builder.addExtension(spv::E_SPV_KHR_post_depth_coverage);
         }
 
+        // [appgl-local] GL_INTEL_conservative_rasterization: SPIR-V has no execution mode for
+        // layout(inner_coverage) in. The module names it in a source-extension string, which the AppGL
+        // runtime reads to give gl_SampleMaskIn the inner coverage test's result while conservative
+        // rasterization is enabled.
+        if (glslangIntermediate->getInnerCoverage())
+            builder.addSourceExtension("GL_INTEL_conservative_rasterization:inner_coverage");
+
         if (glslangIntermediate->getNonCoherentColorAttachmentReadEXT()) {
             builder.addCapability(spv::Capability::TileImageColorReadAccessEXT);
             builder.addExecutionMode(shaderEntry, spv::ExecutionMode::NonCoherentColorAttachmentReadEXT);

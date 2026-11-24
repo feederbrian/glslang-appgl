@@ -307,6 +307,7 @@ void TParseVersions::initializeExtensionBehavior()
 
     extensionBehavior[E_GL_INTEL_shader_integer_functions2]          = EBhDisable;
     extensionBehavior[E_GL_INTEL_shader_atomic_float_minmax]         = EBhDisable;
+    extensionBehavior[E_GL_INTEL_conservative_rasterization]        = EBhDisable;  // [appgl-local]
 
     extensionBehavior[E_GL_NV_sample_mask_override_coverage]         = EBhDisable;
     extensionBehavior[E_SPV_NV_geometry_shader_passthrough]          = EBhDisable;
@@ -643,6 +644,7 @@ void TParseVersions::getPreamble(std::string& preamble)
 
             "#define GL_INTEL_shader_integer_functions2 1\n"
             "#define GL_INTEL_shader_atomic_float_minmax 1\n"
+            "#define GL_INTEL_conservative_rasterization 1\n"  // [appgl-local]
 
             "#define GL_NV_sample_mask_override_coverage 1\n"
             "#define GL_NV_geometry_shader_passthrough 1\n"

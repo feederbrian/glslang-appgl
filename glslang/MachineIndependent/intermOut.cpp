@@ -1532,6 +1532,8 @@ void TIntermediate::output(TInfoSink& infoSink, bool tree)
             infoSink.debug << "using early_fragment_tests\n";
         if (postDepthCoverage)
             infoSink.debug << "using post_depth_coverage\n";
+        if (innerCoverage)
+            infoSink.debug << "using inner_coverage\n";
         if (nonCoherentColorAttachmentReadEXT)
             infoSink.debug << "using non_coherent_color_attachment_readEXT\n";
         if (nonCoherentDepthAttachmentReadEXT)

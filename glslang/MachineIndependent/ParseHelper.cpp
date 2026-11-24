@@ -8300,11 +8300,27 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
             return;
         }
         if (id == "post_depth_coverage") {
+            // [appgl-local] GL_INTEL_conservative_rasterization declares the qualifier in desktop fragment
+            // shaders with GL_ARB_post_depth_coverage's meaning: the samples that pass the early tests, which
+            // the qualifier turns on (the extension's section 4.4.1.3).
+            if (!isEsProfile() && extensionTurnedOn(E_GL_INTEL_conservative_rasterization)) {
+                publicType.shaderQualifiers.earlyFragmentTests = true;
+                publicType.shaderQualifiers.postDepthCoverage = true;
+                return;
+            }
             requireExtensions(loc, Num_post_depth_coverageEXTs, post_depth_coverageEXTs, "post depth coverage");
             if (extensionTurnedOn(E_GL_ARB_post_depth_coverage)) {
                 publicType.shaderQualifiers.earlyFragmentTests = true;
             }
             publicType.shaderQualifiers.postDepthCoverage = true;
+            return;
+        }
+        // [appgl-local] GL_INTEL_conservative_rasterization: layout(inner_coverage) in, a fragment shader
+        // input layout of desktop GLSL under the extension (its section 4.4.1.3).
+        if (id == "inner_coverage") {
+            requireProfile(loc, ~EEsProfile, "inner_coverage");
+            requireExtensions(loc, 1, &E_GL_INTEL_conservative_rasterization, "inner_coverage");
+            publicType.shaderQualifiers.innerCoverage = true;
             return;
         }
         /* id is transformed into lower case in the beginning of this function. */
@@ -9804,6 +9820,8 @@ void TParseContext::checkNoShaderLayouts(const TSourceLoc& loc, const TShaderQua
         error(loc, message, "early_fragment_tests", "");
     if (shaderQualifiers.postDepthCoverage)
         error(loc, message, "post_depth_coverage", "");
+    if (shaderQualifiers.innerCoverage)  // [appgl-local]
+        error(loc, message, "inner_coverage", "");
     if (shaderQualifiers.nonCoherentColorAttachmentReadEXT)
         error(loc, message, "non_coherent_color_attachment_readEXT", "");
     if (shaderQualifiers.nonCoherentDepthAttachmentReadEXT)
@@ -14250,6 +14268,18 @@ void TParseContext::updateStandaloneQualifierDefaults(const TSourceLoc& loc, con
         else
             error(loc, "can only apply to 'in'", "post_coverage_coverage", "");
     }
+    // [appgl-local] GL_INTEL_conservative_rasterization, section 4.4.1.3: "post_depth_coverage" and
+    // "inner_coverage" are mutually exclusive; declaring both for a fragment shader is a compile error
+    // in one unit (a link error across units: linkValidate.cpp).
+    if (publicType.shaderQualifiers.innerCoverage) {
+        if (publicType.qualifier.storage == EvqVaryingIn)
+            intermediate.setInnerCoverage();
+        else
+            error(loc, "can only apply to 'in'", "inner_coverage", "");
+    }
+    if ((publicType.shaderQualifiers.innerCoverage || publicType.shaderQualifiers.postDepthCoverage) &&
+        intermediate.getInnerCoverage() && intermediate.getPostDepthCoverage())
+        error(loc, "cannot be declared with post_depth_coverage", "inner_coverage", "");
     if (publicType.shaderQualifiers.nonCoherentColorAttachmentReadEXT) {
         if (publicType.qualifier.storage == EvqVaryingIn)
             intermediate.setNonCoherentColorAttachmentReadEXT();

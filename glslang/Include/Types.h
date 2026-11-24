@@ -1401,6 +1401,7 @@ struct TShaderQualifiers {
     bool localSizeVariable;   // [appgl-local] compute shader: layout(local_size_variable) in
     bool earlyFragmentTests;  // fragment input
     bool postDepthCoverage;   // fragment input
+    bool innerCoverage;       // [appgl-local] fragment input, GL_INTEL_conservative_rasterization
     bool earlyAndLateFragmentTestsAMD; //fragment input
     bool nonCoherentColorAttachmentReadEXT;    // fragment input
     bool nonCoherentDepthAttachmentReadEXT;    // fragment input
@@ -1445,6 +1446,7 @@ struct TShaderQualifiers {
         earlyFragmentTests = false;
         earlyAndLateFragmentTestsAMD = false;
         postDepthCoverage = false;
+        innerCoverage = false;
         nonCoherentColorAttachmentReadEXT = false;
         nonCoherentDepthAttachmentReadEXT = false;
         nonCoherentStencilAttachmentReadEXT = false;
@@ -1511,6 +1513,8 @@ struct TShaderQualifiers {
             earlyAndLateFragmentTestsAMD = true;
         if (src.postDepthCoverage)
             postDepthCoverage = true;
+        if (src.innerCoverage)
+            innerCoverage = true;
         if (src.nonCoherentColorAttachmentReadEXT)
             nonCoherentColorAttachmentReadEXT = true;
         if (src.nonCoherentDepthAttachmentReadEXT)

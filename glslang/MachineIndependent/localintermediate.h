@@ -330,7 +330,7 @@ public:
         inputPrimitive(ElgNone), outputPrimitive(ElgNone),
         pixelCenterInteger(false), originUpperLeft(false),texCoordBuiltinRedeclared(false),
         vertexSpacing(EvsNone), vertexOrder(EvoNone), interlockOrdering(EioNone), pointMode(false), earlyFragmentTests(false),
-        postDepthCoverage(false), earlyAndLateFragmentTestsAMD(false),
+        postDepthCoverage(false), innerCoverage(false), earlyAndLateFragmentTestsAMD(false),
         nonCoherentColorAttachmentReadEXT(false),
         nonCoherentDepthAttachmentReadEXT(false),
         nonCoherentStencilAttachmentReadEXT(false),
@@ -1052,6 +1052,9 @@ public:
     bool getNonCoherentTileAttachmentReadQCOM() const { return nonCoherentTileAttachmentReadQCOM; }
     void setPostDepthCoverage() { postDepthCoverage = true; }
     bool getPostDepthCoverage() const { return postDepthCoverage; }
+    // [appgl-local] GL_INTEL_conservative_rasterization: layout(inner_coverage) in
+    void setInnerCoverage() { innerCoverage = true; }
+    bool getInnerCoverage() const { return innerCoverage; }
     void setEarlyFragmentTests() { earlyFragmentTests = true; }
     void setEarlyAndLateFragmentTestsAMD() { earlyAndLateFragmentTestsAMD = true; }
     bool getEarlyFragmentTests() const { return earlyFragmentTests; }
@@ -1425,6 +1428,7 @@ protected:
     bool pointMode;
     bool earlyFragmentTests;
     bool postDepthCoverage;
+    bool innerCoverage;  // [appgl-local]
     bool earlyAndLateFragmentTestsAMD;
     bool nonCoherentColorAttachmentReadEXT;
     bool nonCoherentDepthAttachmentReadEXT;

@@ -667,6 +667,7 @@ void TIntermediate::mergeModes(TInfoSink& infoSink, TIntermediate& unit)
 
     MERGE_TRUE(earlyFragmentTests);
     MERGE_TRUE(postDepthCoverage);
+    MERGE_TRUE(innerCoverage);  // [appgl-local]
     MERGE_TRUE(nonCoherentColorAttachmentReadEXT);
     MERGE_TRUE(nonCoherentDepthAttachmentReadEXT);
     MERGE_TRUE(nonCoherentStencilAttachmentReadEXT);
@@ -1876,6 +1877,11 @@ void TIntermediate::finalCheck(TInfoSink& infoSink, bool keepUncalled)
         // requiring explicit early_fragment_tests
         if (getPostDepthCoverage() && !getEarlyFragmentTests())
             error(infoSink, "post_depth_coverage requires early_fragment_tests");
+        // [appgl-local] GL_INTEL_conservative_rasterization, section 4.4.1.3: "post_depth_coverage" and
+        // "inner_coverage" are mutually exclusive; declaring both for the fragment shader is a compile or
+        // link error. Units that each declare one meet here.
+        if (getPostDepthCoverage() && getInnerCoverage())
+            error(infoSink, "inner_coverage and post_depth_coverage are mutually exclusive");
         break;
     case EShLangCompute:
         sharedBlockCheck(infoSink);
